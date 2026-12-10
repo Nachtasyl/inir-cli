@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -142,19 +143,44 @@ func (t *Tree) Copy(ctx context.Context, target, stateHome string, delete bool, 
 		return errors.New("destination must be a separate installed directory")
 	}
 	args := []string{"-a", "--chmod=u+w"}
-	modules := filepath.Join(target, "modules")
-	err = filepath.WalkDir(modules, func(name string, item fs.DirEntry, err error) error {
-		if errors.Is(err, os.ErrNotExist) && name == modules {
+	err = filepath.WalkDir(target, func(name string, item fs.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) && name == target {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if name == modules || item.Type()&os.ModeSymlink == 0 {
+		if name == target {
 			return nil
 		}
 		rel, err := filepath.Rel(target, name)
-		if err != nil || !relative(rel) {
+		if err != nil {
+			return err
+		}
+		if item.IsDir() && !strings.Contains(rel, "/") && !slices.Contains(t.dirs, rel) {
+			return filepath.SkipDir
+		}
+		if item.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		link, err := os.Readlink(name)
+		if err != nil {
+			return err
+		}
+		resolved, _ := filepath.EvalSymlinks(name)
+		// Home Manager owns these destinations, even when the store path is
+		// temporarily unavailable. Exclude both transfer and deletion.
+		if strings.HasPrefix(link, "/nix/store/") || strings.HasPrefix(resolved, "/nix/store/") {
+			if !relative(rel) {
+				return fmt.Errorf("invalid managed runtime link: %s", name)
+			}
+			args = append(args, "--exclude=/"+escapeFilter(rel))
+			return nil
+		}
+		if !strings.HasPrefix(rel, "modules/") {
+			return nil
+		}
+		if !relative(rel) {
 			return fmt.Errorf("invalid installed plugin link: %s", name)
 		}
 		if _, err := t.root.Lstat(rel); errors.Is(err, os.ErrNotExist) {

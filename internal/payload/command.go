@@ -12,7 +12,7 @@ import (
 
 func Command(ctx context.Context, args []string, input io.Reader, output, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "--probe" {
-		fmt.Fprintln(output, "runtime-payload-v1")
+		fmt.Fprintln(output, "runtime-payload-v2")
 		return 0
 	}
 	if len(args) == 0 {
