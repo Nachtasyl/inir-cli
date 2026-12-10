@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -81,8 +82,14 @@ type Run struct {
 // group on a read from a terminal the progress view owns.
 func Start(setupDir, sub string, args, env []string, detach bool, send func(any)) (*Run, error) {
 	logDir := filepath.Join(stateHome(), "inir", sub)
-	os.MkdirAll(logDir, 0o755)
 	logPath := filepath.Join(logDir, time.Now().Format("2006-01-02-150405")+".log")
+	if sub == "update" {
+		logPath = updateLogPath()
+		logDir = filepath.Dir(logPath)
+	}
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return nil, err
+	}
 	logf, err := os.Create(logPath)
 	if err != nil {
 		return nil, err
@@ -95,6 +102,16 @@ func Start(setupDir, sub string, args, env []string, detach bool, send func(any)
 	if err != nil {
 		return nil, err
 	}
+	if sub == "update" {
+		if err := writeUpdateStatus("updating"); err != nil {
+			logf.Close()
+			evR.Close()
+			evW.Close()
+			outR.Close()
+			outW.Close()
+			return nil, err
+		}
+	}
 	cmd := exec.Command(filepath.Join(setupDir, "setup"), append([]string{sub, "-y"}, args...)...)
 	cmd.Dir = setupDir
 	cmd.Stdout, cmd.Stderr = outW, outW
@@ -103,11 +120,23 @@ func Start(setupDir, sub string, args, env []string, detach bool, send func(any)
 	// Its own process group, so stopping the install stops everything it started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !detach, Setsid: detach}
 	if err := cmd.Start(); err != nil {
+		if sub == "update" {
+			io.WriteString(logf, err.Error()+"\n")
+			_ = writeUpdateStatus("failed:1:" + err.Error())
+		}
+		logf.Close()
+		evR.Close()
+		evW.Close()
+		outR.Close()
+		outW.Close()
 		return nil, err
 	}
 	evW.Close()
 	outW.Close()
 	r := &Run{cmd: cmd, Log: logPath, done: make(chan struct{})}
+	if send == nil {
+		send = func(any) {}
+	}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	var logMu sync.Mutex
@@ -147,11 +176,70 @@ func Start(setupDir, sub string, args, env []string, detach bool, send func(any)
 			outR.Close()
 			<-read
 		}
+		if sub == "update" {
+			if r.waitErr != nil {
+				status, _ := os.ReadFile(updateStatusPath())
+				if !strings.HasPrefix(strings.TrimSpace(string(status)), "failed:") {
+					_ = writeUpdateStatus(fmt.Sprintf("failed:%d", r.ExitCode()))
+				}
+			} else {
+				_ = writeUpdateStatus("success")
+			}
+		}
 		logf.Close()
 		close(r.done)
 		send(DoneMsg{r.waitErr})
 	}()
 	return r, nil
+}
+
+func (r *Run) Wait() error {
+	<-r.done
+	return r.waitErr
+}
+
+func (r *Run) ExitCode() int {
+	if r.cmd.ProcessState == nil {
+		return 1
+	}
+	if code := r.cmd.ProcessState.ExitCode(); code >= 0 {
+		return code
+	}
+	return 1
+}
+
+func updateLogPath() string {
+	return filepath.Join(stateHome(), "quickshell", "user", "update.log")
+}
+
+func updateStatusPath() string {
+	return filepath.Join(stateHome(), "quickshell", "user", "update-status")
+}
+
+func writeUpdateStatus(status string) error {
+	path := updateStatusPath()
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".update-status-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := io.WriteString(f, status+"\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // Stop interrupts setup and everything under it.

@@ -2,6 +2,8 @@ package installer
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,57 @@ import (
 
 	"github.com/snowarch/inir-cli/internal/ui"
 )
+
+func TestUpdateRunOwnsStatusAndLog(t *testing.T) {
+	state := t.TempDir()
+	setup := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("TEST_SETUP_EXIT", "0")
+	script := `#!/bin/sh
+[ "$1" = update ] && [ "$2" = -y ] && [ "$3" = --quiet ] || exit 90
+status="$XDG_STATE_HOME/quickshell/user/update-status"
+[ "$(cat "$status")" = updating ] || exit 91
+printf 'progress:2:7:Syncing files\n' > "$status"
+printf 'setup output\n'
+if [ "$TEST_SETUP_EXIT" != 0 ]; then
+    printf 'failed:%s:setup failure\n' "$TEST_SETUP_EXIT" > "$status"
+    exit "$TEST_SETUP_EXIT"
+fi
+`
+	setupPath := filepath.Join(setup, "setup")
+	if err := os.WriteFile(setupPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := Start(setup, "update", []string{"--quiet"}, nil, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Wait(); err != nil || run.ExitCode() != 0 {
+		t.Fatalf("successful update: exit %d, err %v", run.ExitCode(), err)
+	}
+	if run.Log != updateLogPath() || run.Log != filepath.Join(state, "quickshell", "user", "update.log") {
+		t.Fatalf("update log path = %q", run.Log)
+	}
+	if got, err := os.ReadFile(updateStatusPath()); err != nil || string(got) != "success\n" {
+		t.Fatalf("success status = %q, err %v", got, err)
+	}
+	if got, err := os.ReadFile(run.Log); err != nil || !strings.Contains(string(got), "setup output") {
+		t.Fatalf("update log = %q, err %v", got, err)
+	}
+
+	t.Setenv("TEST_SETUP_EXIT", "23")
+	run, err = Start(setup, "update", []string{"--quiet"}, nil, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Wait(); err == nil || run.ExitCode() != 23 {
+		t.Fatalf("failed update: exit %d, err %v", run.ExitCode(), err)
+	}
+	if got, err := os.ReadFile(updateStatusPath()); err != nil || string(got) != "failed:23:setup failure\n" {
+		t.Fatalf("failure status = %q, err %v", got, err)
+	}
+}
 
 func TestFlagsCarryEveryChoice(t *testing.T) {
 	optional := Packages{}.Optional()

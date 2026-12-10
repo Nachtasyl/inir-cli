@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"image/color"
@@ -61,12 +62,19 @@ func Update(args []string) int {
 	env := doctor.NewEnv()
 	setupDir := SetupDir(env)
 	if setupDir == "" {
-		ui.Log("inir update").Error("no iNiR checkout found; from the folder you cloned iNiR into run: ./setup update", "looked", "INIR_SETUP_DIR, here, the installed one")
-		return 1
+		return failUpdate("no iNiR checkout found; from the folder you cloned iNiR into run: ./setup update")
 	}
 	was := installed(env, setupDir)
 	simulate := slices.Contains(args, "--simulate") || slices.Contains(args, "--dry-run")
 	local := slices.Contains(args, "--local")
+	assumeYes := slices.Contains(args, "-y") || slices.Contains(args, "--yes")
+	terminal := isTTY(os.Stdin) && isTTY(os.Stdout)
+	if !terminal {
+		if !assumeYes && !simulate {
+			return failUpdate("a non-interactive update needs --yes")
+		}
+		return applyQuiet(was, args)
+	}
 	doing := "iNiR " + was.version
 	if was.repo != "" {
 		doing += " · " + channelName(git(was.repo, "rev-parse", "--abbrev-ref", "HEAD"))
@@ -76,7 +84,7 @@ func Update(args []string) int {
 	faint := lipgloss.NewStyle().Foreground(t.Faint)
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 
-	if !simulate && !local && was.repo != "" {
+	if !simulate && !local && !assumeYes && was.repo != "" {
 		fmt.Print("    " + faint.Render("Checking for updates…"))
 		commits, upstream := Pending(was.repo)
 		fmt.Print("\r\033[K")
@@ -114,7 +122,34 @@ func Update(args []string) int {
 			}
 		}
 	}
-	return apply(t, was, args, simulate, "inir update")
+	code := apply(t, was, args, simulate, "inir update")
+	if slices.Contains(args, "-q") || slices.Contains(args, "--quiet") {
+		fmt.Fprintln(os.Stdout, "\nPress Enter to close this terminal.")
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	}
+	return code
+}
+
+func applyQuiet(was install, args []string) int {
+	detach := exec.Command("sudo", "-n", "true").Run() != nil
+	run, err := Start(was.dir, "update", args, nil, detach, nil)
+	if err != nil {
+		return failUpdate(err.Error())
+	}
+	if err := run.Wait(); err != nil {
+		return run.ExitCode()
+	}
+	return 0
+}
+
+func failUpdate(message string) int {
+	path := updateLogPath()
+	if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
+		_ = os.WriteFile(path, []byte(message+"\n"), 0o644)
+	}
+	_ = writeUpdateStatus("failed:1:" + message)
+	ui.Log("inir update").Error(message)
+	return 1
 }
 
 func apply(t ui.Theme, was install, args []string, simulate bool, again string) int {
@@ -186,7 +221,11 @@ func apply(t ui.Theme, was install, args []string, simulate bool, again string) 
 			fmt.Print("\n" + RenderNotes(t, notes, min(ui.Width(), 100)))
 		}
 	}
-	return s.print(model, run.Log)
+	code := s.print(model, run.Log)
+	if run.ExitCode() != 0 {
+		return run.ExitCode()
+	}
+	return code
 }
 
 // setup's last words: the "Update not applied" alert, whose message names ./setup rollback only when it couldn't go back
