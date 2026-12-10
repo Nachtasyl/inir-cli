@@ -432,3 +432,21 @@ func SnapshotRestoreCommand(ctx context.Context, args []string, out, errOut io.W
 	}
 	return 0
 }
+
+// SnapshotRestoreVerifiedCommand keeps the current verifier in memory while
+// restoring an older CLI. Do not depend on capabilities of the restored CLI,
+// and only report success once the supervisor has loaded the restored shell.
+func SnapshotRestoreVerifiedCommand(ctx context.Context, args []string, out, errOut io.Writer) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		fmt.Fprintln(out, "snapshot-restore-verified-v1")
+		return 0
+	}
+	if len(args) != 12 || args[10] != "true" {
+		fmt.Fprintln(errOut, "snapshot-restore-verified: expected automatic restore")
+		return 2
+	}
+	if rc := SnapshotRestoreCommand(ctx, args, out, errOut); rc != 0 {
+		return rc
+	}
+	return session.VerifyRestart(ctx, session.NewEnv(os.Environ()), 30*time.Second, true, out, errOut)
+}

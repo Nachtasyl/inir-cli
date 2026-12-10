@@ -181,7 +181,12 @@ func RestartVerifyCommand(ctx context.Context, e Env, args []string, output, std
 		fmt.Fprintln(stderr, "restart-verify: invalid timeout")
 		return restartUnconfirmed
 	}
-	timeout := time.Duration(seconds) * time.Second
+	return VerifyRestart(ctx, e, time.Duration(seconds)*time.Second, false, output, stderr)
+}
+
+// VerifyRestart allows starting a stopped, enabled runit service only when
+// the current native snapshot transaction deliberately stopped it.
+func VerifyRestart(ctx context.Context, e Env, timeout time.Duration, allowStopped bool, output, stderr io.Writer) int {
 	sd := NewSystemd(runtimeDirOf(e))
 	if sd.Usable() {
 		return sd.RestartAndVerify(ctx, timeout, output, stderr)
@@ -195,5 +200,5 @@ func RestartVerifyCommand(ctx context.Context, e Env, args []string, output, std
 		Dir:      filepath.Join(e.home("XDG_CONFIG_HOME", ".config"), "service", "inir"),
 		Launcher: filepath.Join(e.home("XDG_BIN_HOME", ".local/bin"), "inir"),
 	}
-	return r.restartAndVerify(ctx, timeout, e, runitInstanceLog, output, stderr)
+	return r.restartAndVerify(ctx, timeout, e, runitInstanceLog, allowStopped, output, stderr)
 }

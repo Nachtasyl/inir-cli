@@ -229,6 +229,10 @@ func main() {
 			if len(args) >= 2 && args[1] == "runtime-maintenance" {
 				os.Exit(payload.MaintenanceCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) == 3 && args[1] == "restart-verify-runit" && args[2] == "--probe" {
+				fmt.Println("restart-verify-runit-v1")
+				return
+			}
 			if len(args) >= 2 && args[1] == "restart-verify" {
 				os.Exit(session.RestartVerifyCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
 			}
@@ -240,6 +244,9 @@ func main() {
 			}
 			if len(args) >= 2 && args[1] == "snapshot" {
 				os.Exit(installer.SnapshotCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
+			if len(args) >= 2 && args[1] == "snapshot-restore-verified" {
+				os.Exit(installer.SnapshotRestoreVerifiedCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
 			if len(args) >= 2 && args[1] == "snapshot-restore" {
 				os.Exit(installer.SnapshotRestoreCommand(context.Background(), args[2:], os.Stdout, os.Stderr))

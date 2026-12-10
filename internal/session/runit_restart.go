@@ -48,7 +48,7 @@ func runitInstanceLog(ctx context.Context, e Env, pid int) (string, error) {
 }
 
 func (r Runit) restartAndVerify(ctx context.Context, timeout time.Duration, e Env,
-	readLog func(context.Context, Env, int) (string, error), output, stderr io.Writer) int {
+	readLog func(context.Context, Env, int) (string, error), allowStopped bool, output, stderr io.Writer) int {
 	if r.Installed() != nil || r.ownedRun() != nil {
 		return restartUnconfirmed
 	}
@@ -60,10 +60,14 @@ func (r Runit) restartAndVerify(ctx context.Context, timeout time.Duration, e En
 	defer cancel()
 	status, err := r.commandContext(wait, "status")
 	old, stateErr := runitStatusPID(status)
-	if err != nil || stateErr != nil || old <= 0 {
+	if err != nil || stateErr != nil || (old == 0 && !allowStopped) {
 		return restartUnconfirmed
 	}
-	if _, err := r.commandContext(wait, "restart"); err != nil {
+	action := "restart"
+	if old == 0 {
+		action = "start"
+	}
+	if _, err := r.commandContext(wait, action); err != nil {
 		fmt.Fprintln(stderr, "restart-verify:", err)
 		return restartUnconfirmed
 	}
