@@ -2,11 +2,55 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestLauncherDirExplicit(t *testing.T) {
+	root := t.TempDir()
+	payload := filepath.Join(root, "payload with spaces")
+	if err := os.Mkdir(payload, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(payload, "shell.qml"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "installed")
+	if err := os.Symlink(payload, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", root)
+	t.Setenv("INIR_RUNTIME_DIR", link)
+	if got, err := launcherDir(""); err != nil || got != payload {
+		t.Fatalf("resolved %q: %v", got, err)
+	}
+	if _, err := launcherDir(filepath.Join(root, "missing")); err == nil {
+		t.Fatal("invalid explicit directory fell back to the installed payload")
+	}
+}
+
+func TestBrowserArgs(t *testing.T) {
+	for _, tt := range []struct{ args, want []string }{
+		{[]string{"-c", "/path with spaces", "--", "--new-window", "https://example.org/a b"}, []string{"--new-window", "https://example.org/a b"}},
+		{[]string{"https://example.org", "--profile", "name"}, []string{"https://example.org", "--profile", "name"}},
+		{nil, nil},
+	} {
+		got, help, ok := browserArgs(tt.args)
+		if !ok || help || !reflect.DeepEqual(got, tt.want) {
+			t.Fatalf("%v: %v %v", tt.args, got, ok)
+		}
+	}
+	if _, _, ok := browserArgs([]string{"--config"}); ok {
+		t.Fatal("missing config argument accepted")
+	}
+	if _, help, ok := browserArgs([]string{"-c", "/tmp", "--help"}); !ok || !help {
+		t.Fatal("help after config flag must not launch the browser")
+	}
+}
 
 func TestIPCArgs(t *testing.T) {
 	for _, test := range []struct {

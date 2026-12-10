@@ -26,6 +26,7 @@ import (
 	"github.com/snowarch/inir-cli/internal/hub"
 	"github.com/snowarch/inir-cli/internal/installer"
 	"github.com/snowarch/inir-cli/internal/ipc"
+	"github.com/snowarch/inir-cli/internal/look"
 	"github.com/snowarch/inir-cli/internal/payload"
 	"github.com/snowarch/inir-cli/internal/prebuilt"
 	"github.com/snowarch/inir-cli/internal/session"
@@ -51,6 +52,21 @@ func main() {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "settings", "open", "path":
+			if len(args) > 2 && (args[len(args)-1] == "-h" || args[len(args)-1] == "--help") {
+				if _, ok := parseLifecycle("start", args[1:len(args)-1]); ok {
+					code, _ := runHelp(nil)
+					os.Exit(code)
+				}
+			}
+			if args[0] == "path" {
+				os.Exit(runPath(args[1:]))
+			}
+			os.Exit(runOverlay(args[0], args[1:]))
+		case "colorpicker":
+			os.Exit(runOverlay(args[0], args[1:]))
+		case "browser":
+			os.Exit(runBrowser(args[1:]))
 		case "man":
 			if len(args) == 1 {
 				os.Exit(runMan())
@@ -367,11 +383,15 @@ func callTargetIn(config string, args []string) (int, bool) {
 	if target.Name == "lock" && args[1] == "prepareSleep" {
 		return 0, false
 	}
+	return callLiveTarget(pid, append([]string{target.Name}, args[1:]...))
+}
+
+func callLiveTarget(pid int, args []string) (int, bool) {
 	qs, ok := shell.Exe(fmt.Sprint(pid))
 	if !ok {
 		return 0, false
 	}
-	argv := append([]string{"ipc", "--pid", fmt.Sprint(pid), "call", target.Name}, args[1:]...)
+	argv := append([]string{"ipc", "--pid", fmt.Sprint(pid), "call"}, args...)
 	env := shellIPCEnv()
 	code := runTargetCommand(func() *exec.Cmd {
 		cmd := exec.Command(qs, argv...)
@@ -379,6 +399,124 @@ func callTargetIn(config string, args []string) (int, bool) {
 		return cmd
 	}, os.Stdin, os.Stdout, os.Stderr, 500*time.Millisecond)
 	return code, true
+}
+
+func launcherDir(config string) (string, error) {
+	if dir, _, ok := windowShell(config); ok {
+		return dir, nil
+	}
+	dir, err := sessionDir(config, os.Getenv("INIR_RUNTIME_DIR"), shell.ConfigDirs())
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(dir)
+}
+
+func runPath(args []string) int {
+	o, ok := parseLifecycle("start", args)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "Usage: inir path [-c PATH]")
+		return 1
+	}
+	dir, err := launcherDir(o.dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println(dir)
+	return 0
+}
+
+func runOverlay(word string, args []string) int {
+	o, ok := parseLifecycle("start", args)
+	if !ok || (word == "colorpicker" && len(args) != 0) {
+		fmt.Fprintln(os.Stderr, "Usage: inir", word)
+		return 1
+	}
+	call := []string{"settings", "toggle"}
+	switch word {
+	case "open":
+		call[1] = "open"
+	case "colorpicker":
+		call = []string{"colorPicker", "pick"}
+	}
+	dir, pid, running := windowShell(o.dir)
+	if !running {
+		var err error
+		dir, err = sessionDir(o.dir, os.Getenv("INIR_RUNTIME_DIR"), shell.ConfigDirs())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if code, _ := runLifecycle("start", []string{"-c", dir}); code != 0 {
+			return code
+		}
+		_, pid, running = windowShell(dir)
+	}
+	if running {
+		if code, handled := callLiveTarget(pid, call); handled {
+			return code
+		}
+	}
+	fmt.Fprintln(os.Stderr, "Could not identify the selected iNiR shell")
+	return 1
+}
+
+func browserArgs(args []string) ([]string, bool, bool) {
+	for len(args) > 0 {
+		switch args[0] {
+		case "-c", "--config":
+			if len(args) < 2 {
+				return nil, false, false
+			}
+			args = args[2:]
+		case "--":
+			return args[1:], false, true
+		case "-h", "--help":
+			return nil, true, true
+		default:
+			return args, false, true
+		}
+	}
+	return args, false, true
+}
+
+func runBrowser(args []string) int {
+	args, help, ok := browserArgs(args)
+	if help {
+		fmt.Fprintln(os.Stderr, "Usage: inir browser [-c PATH] [url]")
+		return 0
+	}
+	if !ok {
+		fmt.Fprintln(os.Stderr, "Usage: inir browser [-c PATH] [url]")
+		return 1
+	}
+	var config struct {
+		Apps struct {
+			Browser string `json:"browser"`
+		} `json:"apps"`
+	}
+	browser := "xdg-open"
+	if data, err := os.ReadFile(look.ConfigPath()); err == nil && json.Unmarshal(data, &config) == nil && config.Apps.Browser != "" {
+		browser = config.Apps.Browser
+	}
+	path, err := exec.LookPath(browser)
+	if err != nil {
+		browser = "xdg-open"
+		path, err = exec.LookPath(browser)
+		if len(args) == 0 {
+			args = []string{"https://"}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "No browser launcher found")
+		return 1
+	}
+	if err := syscall.Exec(path, append([]string{browser}, args...), os.Environ()); err != nil {
+		fmt.Fprintln(os.Stderr, "inir browser:", err)
+		return 1
+	}
+	return 0
 }
 
 func runTargetCommand(command func() *exec.Cmd, in io.Reader, out, errOut io.Writer, readinessDelay time.Duration) int {
