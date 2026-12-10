@@ -125,6 +125,8 @@ func main() {
 			if code, handled := runTheme(args[1:]); handled {
 				os.Exit(code)
 			}
+		case "wallpaper":
+			os.Exit(runWallpaper(args[1:]))
 		case "install":
 			if installer.Interactive(args[1:]) {
 				os.Exit(installer.Main(args[1:]))
