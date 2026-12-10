@@ -30,6 +30,7 @@ import (
 	"github.com/snowarch/inir-cli/internal/prebuilt"
 	"github.com/snowarch/inir-cli/internal/session"
 	"github.com/snowarch/inir-cli/internal/shell"
+	"github.com/snowarch/inir-cli/internal/updatecheck"
 )
 
 func main() {
@@ -253,6 +254,9 @@ func main() {
 			}
 			if len(args) >= 2 && args[1] == "launch-environment" {
 				os.Exit(session.LaunchEnvironmentCommand(session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
+			}
+			if len(args) >= 2 && args[1] == "update-check" {
+				os.Exit(updatecheck.Command(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
 			if len(args) >= 2 && args[1] == "update-context" {
 				if len(args) == 3 && args[2] == "--probe" {
