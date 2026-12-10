@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,7 +17,7 @@ var invocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var restartANSI = regexp.MustCompile("\\x1b\\[[0-9;]*m")
 var familyLoading = regexp.MustCompile(`\[Plugins\] family .+ loading(?:\s|$)`)
 var familyLoaded = regexp.MustCompile(`\[Plugins\] family .+ loaded(?:\s|$)`)
-var familyFailed = regexp.MustCompile(`\[Plugins\] family .+ failed to load(?:\s|$)`)
+var familyFailed = regexp.MustCompile(`\[Plugins\] family .+ failed to load(?:[:\s]|$)`)
 
 const (
 	restartLoaded = iota
@@ -179,5 +181,19 @@ func RestartVerifyCommand(ctx context.Context, e Env, args []string, output, std
 		fmt.Fprintln(stderr, "restart-verify: invalid timeout")
 		return restartUnconfirmed
 	}
-	return NewSystemd(runtimeDirOf(e)).RestartAndVerify(ctx, time.Duration(seconds)*time.Second, output, stderr)
+	timeout := time.Duration(seconds) * time.Second
+	sd := NewSystemd(runtimeDirOf(e))
+	if sd.Usable() {
+		return sd.RestartAndVerify(ctx, timeout, output, stderr)
+	}
+	// A broken systemd user manager is not permission to start a second
+	// supervisor. Only the installed runit tier may own this restart.
+	if st, err := os.Stat(filepath.Join(runtimeDirOf(e), "systemd", "private")); err == nil && st.Mode()&os.ModeSocket != 0 {
+		return restartUnconfirmed
+	}
+	r := Runit{
+		Dir:      filepath.Join(e.home("XDG_CONFIG_HOME", ".config"), "service", "inir"),
+		Launcher: filepath.Join(e.home("XDG_BIN_HOME", ".local/bin"), "inir"),
+	}
+	return r.restartAndVerify(ctx, timeout, e, runitInstanceLog, output, stderr)
 }

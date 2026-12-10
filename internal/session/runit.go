@@ -30,11 +30,15 @@ func (r Runit) Installed() error {
 }
 
 func (r Runit) command(action string) (string, error) {
+	return r.commandContext(context.Background(), action)
+}
+
+func (r Runit) commandContext(ctx context.Context, action string) (string, error) {
 	timeout := 35 * time.Second
 	if action == "status" {
 		timeout = 3 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "sv", "-w", "30", action, r.Dir).CombinedOutput()
 	status := strings.TrimSpace(string(out))

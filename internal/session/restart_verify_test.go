@@ -27,6 +27,7 @@ func TestRestartReadinessPerInvocation(t *testing.T) {
 	check(now.Add(time.Minute), "two", "\x1b[32m[Plugins] family iris loaded\x1b[0m", restartLoaded)
 	check(now.Add(time.Minute), "two", "[Plugins] family iris loaded\n[Plugins] family waffle loading", restartUnconfirmed)
 	check(now, "three", "[Plugins] family iris loaded\n[Plugins] family iris failed to load", restartFailed)
+	check(now, "three", "[Plugins] family iris failed to load: fixture syntax error", restartFailed)
 	check(now, "four", "Configuration Loaded\nFailed to load configuration\nsyntax error", restartFailed)
 }
 
