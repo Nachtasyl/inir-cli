@@ -106,6 +106,11 @@ func main() {
 			if len(args) > 1 && args[1] == "--debug" {
 				os.Exit(runDebugLogs(args[2:]))
 			}
+			os.Exit(runLogs(args[1:]))
+		case "status":
+			os.Exit(runStatus(args[1:]))
+		case "version":
+			os.Exit(runVersion(args[1:]))
 		case "start", "stop", "restart", "kill":
 			if code, handled := runLifecycle(args[0], args[1:]); handled {
 				os.Exit(code)
@@ -120,24 +125,22 @@ func main() {
 			if code, handled := runTheme(args[1:]); handled {
 				os.Exit(code)
 			}
+		case "wallpaper":
+			os.Exit(runWallpaper(args[1:]))
 		case "install":
 			if installer.Interactive(args[1:]) {
 				os.Exit(installer.Main(args[1:]))
 			}
 		case "update":
 			installer.KeepCLI()
-			if installer.Interactive(args[1:]) {
-				os.Exit(installer.Update(args[1:]))
-			}
+			os.Exit(installer.Update(args[1:]))
 		case "setup":
 			if len(args) > 1 && args[1] == "install" && installer.Interactive(args[2:]) {
 				os.Exit(installer.Main(args[2:]))
 			}
 			if len(args) > 1 && args[1] == "update" {
 				installer.KeepCLI()
-				if installer.Interactive(args[2:]) {
-					os.Exit(installer.Update(args[2:]))
-				}
+				os.Exit(installer.Update(args[2:]))
 			}
 		case "settings-window", "waffle-settings-window", "welcome", "kill-dialog":
 			if code, handled := runWindow(args[0], args[1:]); handled {

@@ -26,7 +26,7 @@ var helpGroups = []struct {
 }{
 	{"start", "Start here", []string{"find", "settings", "update", "channel", "doctor", "welcome", "logs", "status", "run"}},
 	{"shell", "The shell", []string{"start", "stop", "restart", "kill", "open", "repair", "settings-window", "waffle-settings-window"}},
-	{"yours", "Make it yours", []string{"theme", "look", "hub", "bind", "config", "completions", "hook"}},
+	{"yours", "Make it yours", []string{"theme", "look", "wallpaper", "hub", "bind", "config", "completions", "hook"}},
 	{"apps", "Open things", []string{"terminal", "browser", "colorpicker", "close-window"}},
 	{"keep", "Install and keep", []string{"install", "reinstall", "rollback", "my-changes", "backup", "uninstall", "deps", "webengine"}},
 	{"hood", "Under the hood", []string{"ipc", "service", "compositor", "info", "version", "setup", "path", "dev", "cli"}},

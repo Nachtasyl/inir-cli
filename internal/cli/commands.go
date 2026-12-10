@@ -112,6 +112,8 @@ var Commands = []Command{
 	{Name: "backup", Desc: "Save a snapshot you can go back to", Also: "save"},
 	{Name: "setup", Desc: "Run setup directly", Flags: withConfig()},
 	{Name: "version", Desc: "Show the version", Flags: []Flag{{Name: "--json", Desc: "As JSON"}, help}},
+	{Name: "wallpaper", Desc: "Download and apply a random online wallpaper", Also: "background konachan osu", Subs: []Sub{
+		{Name: "random", Desc: "Choose a safe Konachan post or an osu! seasonal background"}}},
 	{Name: "theme", Desc: "Theming targets for other apps", Also: "colors colours apps", Subs: []Sub{
 		{Name: "list-targets", Desc: "List declared theming targets"},
 		{Name: "inspect", Desc: "Manifest, module and inputs of a target"},
