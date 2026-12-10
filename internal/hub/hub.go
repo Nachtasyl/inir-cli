@@ -30,6 +30,7 @@ import (
 	"github.com/snowarch/inir-cli/internal/buildinfo"
 	"github.com/snowarch/inir-cli/internal/netdown"
 	"github.com/snowarch/inir-cli/internal/shell"
+	"github.com/snowarch/inir-cli/internal/theme"
 )
 
 var (
@@ -1121,17 +1122,17 @@ func (e *Env) applyColours(id, provides string) {
 	if e.Shell == "" || provides == "" {
 		return
 	}
-	script := filepath.Join(e.Shell, "scripts", "colors", "apply-targets.sh")
 	manifests, _ := filepath.Glob(filepath.Join(e.Shell, provides, "colors", "targets", "*.json"))
-	if len(manifests) == 0 || !exists(script) {
+	if len(manifests) == 0 {
 		return
 	}
-	args := []string{script}
+	var args []string
 	for _, m := range manifests {
 		args = append(args, strings.TrimSuffix(filepath.Base(m), ".json"))
 	}
-	if out, err := exec.Command("bash", args...).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "inir hub: couldn't apply %s's colours: %s\n", id, strings.TrimSpace(string(out)))
+	var out bytes.Buffer
+	if err := theme.Apply(e.Shell, args, &out, &out); err != nil {
+		fmt.Fprintf(os.Stderr, "inir hub: couldn't apply %s's colours: %v %s\n", id, err, strings.TrimSpace(out.String()))
 	}
 }
 

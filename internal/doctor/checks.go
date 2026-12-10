@@ -1310,8 +1310,9 @@ func (c *checker) themeColors(s *step) {
 		s.pass("Qt app theming disabled")
 		return
 	}
+	manifest := scriptIn("defaults/colors/targets/gtk-kde.json")
 	script := scriptIn("scripts/colors/apply-gtk-theme.sh")
-	if script == "" {
+	if manifest == "" && script == "" {
 		s.fail("Darkly Qt colors missing: app theme helper unavailable")
 		return
 	}
@@ -1321,6 +1322,9 @@ func (c *checker) themeColors(s *step) {
 		}
 		if !isFile(colorsJSON) && !isFile(colorsSCSS) {
 			return fmt.Errorf("theme colors are not generated")
+		}
+		if manifest != "" {
+			return c.runThemeRepair(c.accelBin(), "app-target-native", filepath.Dir(filepath.Dir(manifest)), "gtk-kde")
 		}
 		return c.runThemeRepair("bash", script)
 	})

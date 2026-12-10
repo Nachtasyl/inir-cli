@@ -243,6 +243,19 @@ func runCompositorCommand(e Env, name string, args ...string) error {
 	return nil
 }
 
+func applyCompositorColours(e Env, payload, target, legacy string) {
+	colors := filepath.Join(payload, "defaults", "colors")
+	if isFileRegular(filepath.Join(colors, "targets", target+".json")) {
+		accel := e.Get("INIR_ACCEL")
+		if accel == "" {
+			accel = filepath.Join(e.home("XDG_DATA_HOME", ".local/share"), "inir/accel/current/inir-accel")
+		}
+		_ = runCompositorCommand(e, accel, "app-target-native", colors, target)
+	} else if path := filepath.Join(payload, "scripts/colors/modules", legacy); isFileRegular(path) {
+		_ = runCompositorCommand(e, path)
+	}
+}
+
 // CompositorLogin runs beside the shell, never on an unrelated compositor.
 // Colour generation retains its existing owner until the colour pipeline is
 // ported as a whole.
@@ -297,16 +310,10 @@ func CompositorLogin(e Env, payload string) error {
 			if err := runCompositorCommand(e, "umbriel", "config-replace", filepath.Join(dest, "config.toml")); err != nil {
 				return err
 			}
-			path := filepath.Join(payload, "scripts/colors/modules/15-umbriel.sh")
-			if isFileRegular(path) {
-				_ = runCompositorCommand(e, path)
-			}
+			applyCompositorColours(e, payload, "umbriel", "15-umbriel.sh")
 		}
 	} else {
-		path := filepath.Join(payload, "scripts/colors/modules/17-hyprland.sh")
-		if isFileRegular(path) {
-			_ = runCompositorCommand(e, path)
-		}
+		applyCompositorColours(e, payload, "hyprland", "17-hyprland.sh")
 		from := filepath.Join(dest, "config.d/60-from-niri.lua")
 		fresh := !isFileRegular(from)
 		synced := SyncCompositor(e, kind, payload, dest) == nil

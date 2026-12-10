@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 const themeUsage = `usage: inir theme list-targets [--json]
        inir theme inspect <id> [--json]
        inir theme doctor [id] [--json]
+       inir theme apply <target-id ...|all>
        inir theme scaffold <id> [--label TEXT] [--description TEXT] [--category NAME] [--inputs FILE...]
                           [--module FILE] [--index N] [--config-key KEY]
    any of them: [--targets-dir DIR] [--modules-dir DIR] [--config FILE]`
@@ -63,14 +65,26 @@ func themeRoot() string {
 	return doctor.NewEnv().SetupDir
 }
 
-// runTheme does list-targets, inspect, doctor and scaffold; apply and the help go
-// back to the bash launcher.
+// runTheme owns the target interface; Accel owns actual theme application.
 func runTheme(args []string) (int, bool) {
 	if len(args) == 0 {
 		return 0, false
 	}
 	action := args[0]
 	switch action {
+	case "apply":
+		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+			fmt.Println("usage: inir theme apply <target-id ...|all>")
+			return 0, true
+		}
+		if err := theme.Apply(themeRoot(), args[1:], os.Stdout, os.Stderr); err != nil {
+			if exit, ok := err.(*exec.ExitError); ok {
+				return exit.ExitCode(), true
+			}
+			fmt.Fprintln(os.Stderr, "inir theme:", err)
+			return 1, true
+		}
+		return 0, true
 	case "list-targets":
 		action = "list"
 	case "inspect", "doctor", "scaffold":
@@ -147,7 +161,7 @@ func runTheme(args []string) (int, bool) {
 		target = pos[0]
 	}
 
-	colors := filepath.Join(themeRoot(), "scripts", "colors")
+	colors := theme.ColorRoot(themeRoot())
 	if real, err := filepath.EvalSymlinks(colors); err == nil {
 		colors = real
 	}

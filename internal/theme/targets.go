@@ -1,5 +1,5 @@
 // Package theme is `inir theme`: the theming targets the shell declares in
-// scripts/colors/targets/*.json, their modules and the generated inputs they read.
+// defaults/colors/targets/*.json, their native writers or plugin modules and inputs.
 // Output is what list-targets.py printed, key order and all.
 package theme
 
@@ -17,7 +17,7 @@ import (
 	"github.com/snowarch/inir-cli/internal/look"
 )
 
-// Dirs are where a run looks: the shell's scripts/colors and what it holds, and the shell's modules/, where each
+// Dirs are where a run looks: the shell's defaults/colors and what it holds, and the shell's modules/, where each
 // installed plugin may bring targets of its own (modules/<plugin>/colors/targets, its scripts in colors/modules).
 type Dirs struct {
 	Colors, Targets, Modules string
@@ -135,13 +135,23 @@ func clone(o *look.Object) *look.Object {
 func Inspect(t *look.Object, d Dirs) *look.Object {
 	info := clone(t)
 	modulePath := ""
-	if m := str(t, "module"); m != "" {
-		modulePath = join(modulesFor(t, d), m)
+	native := str(t, "native")
+	if native != "" && native == str(t, "id") && str(t, "module") == "" &&
+		filepath.Dir(str(t, "manifestPath")) == filepath.Clean(d.Targets) {
+		bin := AccelPath()
+		available := capability(bin, []string{"app-target-native", "--capability", native}, "app-target-native-v1")
+		info.Set("modulePath", bin)
+		info.Set("moduleExists", available)
+		info.Set("moduleExecutable", available)
+	} else {
+		if m := str(t, "module"); m != "" {
+			modulePath = join(modulesFor(t, d), m)
+		}
+		st, err := os.Stat(modulePath)
+		info.Set("modulePath", modulePath)
+		info.Set("moduleExists", modulePath != "" && err == nil)
+		info.Set("moduleExecutable", modulePath != "" && err == nil && st.Mode().Perm()&0o111 != 0)
 	}
-	st, err := os.Stat(modulePath)
-	info.Set("modulePath", modulePath)
-	info.Set("moduleExists", modulePath != "" && err == nil)
-	info.Set("moduleExecutable", modulePath != "" && err == nil && st.Mode().Perm()&0o111 != 0)
 	inputs := []any{}
 	for _, n := range Inputs(t) {
 		name, ok := n.(string)
@@ -259,7 +269,7 @@ func label(slug string) string {
 const moduleTemplate = `#!/usr/bin/env bash
 set -euo pipefail
 
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/module-runtime.sh"
+source "${INIR_COLOR_RUNTIME:?run this module with inir theme apply}"
 COLOR_MODULE_ID="%[1]s"
 
 main() {
