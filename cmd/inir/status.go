@@ -11,6 +11,7 @@ import (
 
 	"github.com/snowarch/inir-cli/internal/buildinfo"
 	"github.com/snowarch/inir-cli/internal/doctor"
+	"github.com/snowarch/inir-cli/internal/shell"
 )
 
 type versionFields interface {
@@ -142,9 +143,13 @@ func runStatus(args []string) int {
 	e := doctor.NewEnv()
 	v := e.Version()
 	version := v.Field("version")
+	commit := v.Field("commit")
 	if e.RepoRoot != "" && v.InstallMode() == "repo-link" {
 		if data, err := os.ReadFile(filepath.Join(e.RepoRoot, "VERSION")); err == nil {
 			version = strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0])
+		}
+		if head := gitValue(e.RepoRoot, "rev-parse", "--short", "HEAD"); head != "" {
+			commit = head
 		}
 	}
 	if version == "" {
@@ -152,7 +157,7 @@ func runStatus(args []string) int {
 	}
 	fmt.Println("iNiR Status")
 	fmt.Printf("Installed Version: %s\n", version)
-	fmt.Printf("Installed Commit: %s\n", valueOr(v.Field("commit"), "unknown"))
+	fmt.Printf("Installed Commit: %s\n", valueOr(commit, "unknown"))
 	fmt.Printf("Install Mode: %s\n", v.InstallMode())
 	fmt.Printf("Updates: %s\n", v.UpdateStrategy())
 	fmt.Printf("Runtime Path: %s\n", valueOr(e.RuntimeDir, "(missing)"))
@@ -161,6 +166,9 @@ func runStatus(args []string) int {
 		branch := gitValue(e.RepoRoot, "branch", "--show-current")
 		if branch != "" {
 			fmt.Printf("Branch: %s\n", branch)
+			if upstream := gitValue(e.RepoRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"); upstream != "" {
+				fmt.Printf("Tracks: %s\n", upstream)
+			}
 		}
 		if out, err := exec.Command("git", "-C", e.RepoRoot, "status", "--short").Output(); err == nil {
 			state := "clean"
@@ -169,6 +177,14 @@ func runStatus(args []string) int {
 			}
 			fmt.Printf("Local Changes: %s\n", state)
 		}
+	}
+	if e.RuntimeDir != "" && shell.Running(e.RuntimeDir) {
+		fmt.Println("Shell: running")
+	} else if e.RuntimeDir != "" {
+		fmt.Println("Shell: stopped")
+	}
+	if kernel, err := exec.Command("uname", "-srm").Output(); err == nil {
+		fmt.Printf("Kernel: %s\n", strings.TrimSpace(string(kernel)))
 	}
 	fmt.Println("\nHealth Checks")
 	report := doctor.Run(e, doctor.Options{Offline: true})
