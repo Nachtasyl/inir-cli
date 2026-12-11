@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -66,5 +67,57 @@ func TestUserChangesFailsWithoutPartialBackup(t *testing.T) {
 		if err != nil || len(files) != 0 {
 			t.Fatalf("partial backup: %v %v", files, err)
 		}
+	}
+}
+
+func TestRestorePreservedUserChanges(t *testing.T) {
+	source, target := t.TempDir(), t.TempDir()
+	put(t, source, "modules/changed.qml", "my edit")
+	put(t, source, "_additions/modules/new.qml", "my addition")
+	put(t, source, "metadata.json", "{}")
+	put(t, target, "modules/changed.qml", "shipped")
+	backup, err := os.OpenRoot(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backup.Close()
+	files, err := SavedUserChanges(backup)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("files: %v %v", files, err)
+	}
+	for _, f := range files {
+		if f.Path == "modules/changed.qml" {
+			if err := RestoreUserChanges(backup, target, []SavedUserChange{f}, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, "modules/new.qml")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected addition: %v", err)
+	}
+	if err := RestoreUserChanges(backup, target, files, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"modules/changed.qml": "my edit", "modules/new.qml": "my addition"} {
+		got, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %s %v", name, got, err)
+		}
+	}
+	outside := t.TempDir()
+	put(t, outside, "private.qml", "untouched")
+	if err := os.Symlink(outside, filepath.Join(target, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, source, "linked/private.qml", "unsafe")
+	files, err = SavedUserChanges(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreUserChanges(backup, target, files, io.Discard); err == nil {
+		t.Fatal("linked destination was accepted")
+	}
+	if got, _ := os.ReadFile(filepath.Join(outside, "private.qml")); string(got) != "untouched" {
+		t.Fatal("external file changed")
 	}
 }

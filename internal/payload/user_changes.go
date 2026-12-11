@@ -252,6 +252,75 @@ func preserveRegularFile(source, dest *os.Root, from, to string) error {
 	return nil
 }
 
+type SavedUserChange struct {
+	Source string
+	Path   string
+	Added  bool
+}
+
+func SavedUserChanges(backup *os.Root) ([]SavedUserChange, error) {
+	var files []SavedUserChange
+	seen := map[string]bool{}
+	err := fs.WalkDir(backup.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() || name == "metadata.json" {
+			return nil
+		}
+		p, added := strings.CutPrefix(name, "_additions/")
+		if !relative(p) || p == "metadata.json" || seen[p] {
+			return fmt.Errorf("invalid or duplicate saved path: %q", name)
+		}
+		seen[p] = true
+		files = append(files, SavedUserChange{Source: name, Path: p, Added: added})
+		return nil
+	})
+	return files, err
+}
+
+func RestoreUserChanges(backup *os.Root, target string, files []SavedUserChange, out io.Writer) error {
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	seen := map[string]bool{}
+	// Reject a linked destination or parent before writing any saved file.
+	for _, file := range files {
+		if !relative(file.Source) || !relative(file.Path) || seen[file.Path] {
+			return fmt.Errorf("invalid restore path: %q", file.Path)
+		}
+		seen[file.Path] = true
+		for p := file.Path; p != "."; p = path.Dir(p) {
+			info, err := root.Lstat(p)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil || (p == file.Path && !info.Mode().IsRegular()) || (p != file.Path && !info.IsDir()) {
+				return fmt.Errorf("refusing to restore through non-regular path: %s", p)
+			}
+		}
+	}
+	for i, file := range files {
+		tmp := path.Join(path.Dir(file.Path), fmt.Sprintf(".inir-restore-%d-%d", time.Now().UnixNano(), i))
+		if err := preserveRegularFile(backup, root, file.Source, tmp); err != nil {
+			_ = root.Remove(tmp)
+			return err
+		}
+		if err := noLinkedParents(root, file.Path); err != nil {
+			_ = root.Remove(tmp)
+			return err
+		}
+		if err := root.Rename(tmp, file.Path); err != nil {
+			_ = root.Remove(tmp)
+			return err
+		}
+		fmt.Fprintln(out, "Restored:", file.Path)
+	}
+	return nil
+}
+
 func UserChangesCommand(ctx context.Context, args []string, output, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "--probe" {
 		fmt.Fprintln(output, "user-modifications-v1")
