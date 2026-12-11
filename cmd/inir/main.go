@@ -36,6 +36,12 @@ import (
 
 func main() {
 	args := os.Args[1:]
+	switch filepath.Base(os.Args[0]) {
+	case "rofi":
+		os.Exit(runAniMenu(args))
+	case "inir-mpv":
+		os.Exit(runAniMpv(args))
+	}
 	// A failed native operation must never run a second implementation.
 	defer func() {
 		if r := recover(); r != nil {
@@ -252,6 +258,12 @@ func main() {
 			os.Exit(runGeminiWallpaper(args[1:]))
 		case "__gemini-translate":
 			os.Exit(runGeminiTranslate(args[1:]))
+		case "__ani-run":
+			os.Exit(runAni(args[1:]))
+		case "__ani-find":
+			os.Exit(runAniFind(args[1:]))
+		case "__ani-detect":
+			os.Exit(runAniDetect())
 		case "__anime-cover":
 			os.Exit(runAnimeCover(args[1:]))
 		case "__ocr":
