@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/snowarch/inir-cli/internal/buildinfo"
+	"github.com/snowarch/inir-cli/internal/deps"
 	"github.com/snowarch/inir-cli/internal/prebuilt"
 	"github.com/snowarch/inir-cli/internal/shell"
 	"github.com/snowarch/inir-cli/internal/updatecheck"
@@ -209,10 +210,9 @@ func (c *checker) dependencies(s *step) {
 	// Umbriel where setup built it (its record exists): again once iNiR pins newer commits, or when it or its portal
 	// stopped starting
 	if c.e.OS == "aerynos" || c.e.OS == "void" {
-		if built, err := os.ReadFile(filepath.Join(c.e.DataHome, "inir", "providers", "umbriel")); err == nil && CompositorChoice(c.e.ConfDir) != "niri" {
-			pin := umbrielPin(c.e.RepoRoot)
-			if (pin != "" && strings.TrimSpace(string(built)) != pin) || !homeBuildRuns("/usr/local/bin/umbriel") ||
-				!homeBuildRuns("/usr/local/libexec/xdg-desktop-portal-umbriel") {
+		if _, err := os.Stat(filepath.Join(c.e.DataHome, "inir", "providers", "umbriel")); err == nil && session.UmbrielWanted(c.e.ConfDir) {
+			pins, err := deps.LoadUmbrielPins(c.e.RepoRoot)
+			if err != nil || !deps.UmbrielBuildCurrent(deps.RealSystem(), "/usr/local", c.e.DataHome, pins) {
 				missing("umbriel (rebuild)", "umbriel")
 			}
 		}
@@ -1432,22 +1432,6 @@ func homeBuildRuns(path string) bool {
 	}
 	out, _ := run(5*time.Second, "ldd", path)
 	return !strings.Contains(out, "not found")
-}
-
-// umbrielPin is the record a current Umbriel build leaves where setup builds it (AerynOS, Void): UMBRIEL_COMMIT and
-// UMBRIEL_PORTAL_COMMIT of sdata/lib/user-providers.sh, "umbriel:portal".
-func umbrielPin(repo string) string {
-	data, _ := os.ReadFile(filepath.Join(repo, "sdata", "lib", "user-providers.sh"))
-	pins := map[string]string{}
-	for _, l := range strings.Split(string(data), "\n") {
-		if k, v, ok := strings.Cut(l, `="`); ok && (k == "UMBRIEL_COMMIT" || k == "UMBRIEL_PORTAL_COMMIT") {
-			pins[k] = strings.TrimSuffix(v, `"`)
-		}
-	}
-	if pins["UMBRIEL_COMMIT"] == "" || pins["UMBRIEL_PORTAL_COMMIT"] == "" {
-		return ""
-	}
-	return pins["UMBRIEL_COMMIT"] + ":" + pins["UMBRIEL_PORTAL_COMMIT"]
 }
 
 func isELF(path string) bool {

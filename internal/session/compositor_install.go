@@ -275,14 +275,12 @@ func CompositorLogin(e Env, payload string) error {
 		choiceDir = filepath.Dir(ConfigFile(e))
 	}
 	if kind == "umbriel" {
-		data, _ := os.ReadFile(filepath.Join(choiceDir, "compositor"))
-		choice := strings.Join(strings.Fields(strings.SplitN(string(data), "\n", 2)[0]), "")
-		if choice == "niri" || choice == "jay" || choice == "hyprland" {
+		if !UmbrielWanted(choiceDir) {
 			return nil
 		}
 	} else {
 		dest = filepath.Join(cfg, "hypr")
-		if isFileRegular(filepath.Join(choiceDir, "hyprland-off")) {
+		if !HyprlandWanted(choiceDir, cfg) {
 			return nil
 		}
 	}

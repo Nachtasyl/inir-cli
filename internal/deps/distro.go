@@ -10,8 +10,8 @@ import (
 // Distribution is shared by setup, dependency planning and Doctor. Identifying
 // an OS never executes os-release or guesses from a foreign package manager.
 type Distribution struct {
-	Group, ID, Version, Name, Manager string
-	Immutable                         bool
+	Group, ID, Version, Name, Manager, Codename string
+	Immutable                                   bool
 }
 
 func DetectDistribution(root string) (Distribution, error) {
@@ -60,6 +60,10 @@ func DetectDistribution(root string) (Distribution, error) {
 		d.ID = strings.ToLower(values["ID"])
 	}
 	d.Version, d.Name = values["VERSION_ID"], values["PRETTY_NAME"]
+	d.Codename = values["UBUNTU_CODENAME"]
+	if d.Codename == "" {
+		d.Codename = values["VERSION_CODENAME"]
+	}
 	// ID is authoritative, then its ancestry in declared order. Descriptive
 	// text mentioning a different distro cannot change package ownership.
 	ids := append([]string{d.ID}, strings.Fields(strings.ToLower(values["ID_LIKE"]))...)

@@ -365,6 +365,8 @@ func main() {
 			if code, handled := runService(args[1:]); handled {
 				os.Exit(code)
 			}
+		case "compositor":
+			os.Exit(runCompositor(args[1:]))
 		case "ipc":
 			// `inir ipc TARGET FUNCTION ARGS` names a target outright, so a command of the same name
 			// (settings, hub) does not shadow it; the shell's own calls take this form.
@@ -377,6 +379,12 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "compositor-package" {
+				os.Exit(deps.CompositorPackageCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
+			}
+			if len(args) >= 2 && args[1] == "compositor-policy" {
+				os.Exit(session.CompositorPolicyCommand(session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "sddm-theme" {
 				os.Exit(session.SDDMThemeCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}
