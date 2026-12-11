@@ -249,6 +249,10 @@ func main() {
 				os.Exit(1)
 			}
 			os.Exit(0)
+		case "__ai-request":
+			os.Exit(runAIRequest())
+		case "__private-file":
+			os.Exit(runPrivateFile(args[1:]))
 		case "__cliphist":
 			os.Exit(runClipHistory(args[1:]))
 		case "__clipboard-copy":
