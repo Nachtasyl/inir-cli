@@ -252,6 +252,8 @@ func main() {
 			os.Exit(runGeminiWallpaper(args[1:]))
 		case "__gemini-translate":
 			os.Exit(runGeminiTranslate(args[1:]))
+		case "__anime-cover":
+			os.Exit(runAnimeCover(args[1:]))
 		case "__ocr":
 			os.Exit(runOCR(args[1:]))
 		case "__recognize-music":
