@@ -248,6 +248,10 @@ func main() {
 			os.Exit(runClipboard(args[1:]))
 		case "__clipboard-image-store":
 			os.Exit(runClipboardImageStore())
+		case "__gemini-categorize-wallpaper":
+			os.Exit(runGeminiWallpaper(args[1:]))
+		case "__gemini-translate":
+			os.Exit(runGeminiTranslate(args[1:]))
 		case "__void-graphics", "__void-release-profile":
 			out, code := "", 0
 			if args[0] == "__void-graphics" {
