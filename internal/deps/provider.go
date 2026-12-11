@@ -225,6 +225,12 @@ func RunPackageCommand(ctx context.Context, mode string, args []string, in *os.F
 		fmt.Fprintln(errOut, "Skipped with --skip-deps:", strings.Join(args, " "))
 		return 1
 	}
+	return runProviderPrivileged(ctx, mode, args, in, out, errOut)
+}
+
+// Only callers inside this package can use the same elevation policy for
+// fixed, reviewed installation recipes instead of package-manager commands.
+func runProviderPrivileged(ctx context.Context, mode string, args []string, in *os.File, out, errOut io.Writer) int {
 	has := func(name string) bool { _, err := exec.LookPath(name); return err == nil }
 	quiet := func(name string, argv ...string) bool { return exec.CommandContext(ctx, name, argv...).Run() == nil }
 	graphical := os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("XDG_SESSION_TYPE") == "x11"
