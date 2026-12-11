@@ -31,6 +31,47 @@ func TestRestartReadinessPerInvocation(t *testing.T) {
 	check(now, "four", "Configuration Loaded\nFailed to load configuration\nsyntax error", restartFailed)
 }
 
+func TestUpdateRestartPolicyRespectsDisabledServices(t *testing.T) {
+	for _, mode := range []string{"headless", "mask", "runit-down", "systemd-mask", "systemd-loaded", "unsupervised"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			e := Env{"HOME": dir, "XDG_RUNTIME_DIR": dir, "WAYLAND_DISPLAY": "fixture"}
+			wantAllowed, wantSupervised := false, false
+			switch mode {
+			case "headless":
+				delete(e, "WAYLAND_DISPLAY")
+			case "mask":
+				path := filepath.Join(dir, ".config/systemd/user/inir.service")
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("/dev/null", path); err != nil {
+					t.Fatal(err)
+				}
+			case "runit-down":
+				unitWrite(t, filepath.Join(dir, ".config/service/inir/down"), "")
+			case "systemd-mask", "systemd-loaded":
+				t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+				unitWrite(t, filepath.Join(dir, "systemd/private"), "")
+				state := "masked"
+				if mode == "systemd-loaded" {
+					state = "loaded"
+					wantAllowed, wantSupervised = true, true
+				}
+				unitWrite(t, filepath.Join(dir, "systemctl"), "#!/bin/sh\ncase \"$2\" in\nshow-environment) exit 0;;\nshow) echo LoadState="+state+";;\n*) exit 1;;\nesac\n")
+				if err := os.Chmod(filepath.Join(dir, "systemctl"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "unsupervised":
+				wantAllowed = true
+			}
+			if allowed, supervised := UpdateRestartPolicy(e); allowed != wantAllowed || supervised != wantSupervised {
+				t.Fatalf("allowed=%t supervised=%t, want %t %t", allowed, supervised, wantAllowed, wantSupervised)
+			}
+		})
+	}
+}
+
 func TestRestartVerificationUsesNewInvocation(t *testing.T) {
 	for _, test := range []struct {
 		mode string

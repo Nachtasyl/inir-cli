@@ -407,6 +407,9 @@ func main() {
 			if len(args) >= 2 && args[1] == "hub-plugins" {
 				os.Exit(hub.InstallerPluginsCommand(hub.Default(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) >= 2 && args[1] == "hub-update" {
+				os.Exit(installerHubUpdate(args[2:]))
+			}
 			if len(args) >= 2 && args[1] == "gsr-source" {
 				os.Exit(deps.GSRCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}

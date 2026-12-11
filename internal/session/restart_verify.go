@@ -202,3 +202,33 @@ func VerifyRestart(ctx context.Context, e Env, timeout time.Duration, allowStopp
 	}
 	return r.restartAndVerify(ctx, timeout, e, runitInstanceLog, allowStopped, output, stderr)
 }
+
+// UpdateRestartPolicy distinguishes a deliberately disabled service from an
+// unsupervised shell, where a restart cannot be certified by its supervisor.
+func UpdateRestartPolicy(e Env) (allowed, supervised bool) {
+	if e.Get("NIRI_SOCKET") == "" && e.Get("WAYLAND_DISPLAY") == "" {
+		return false, false
+	}
+	config := e.home("XDG_CONFIG_HOME", ".config")
+	if target, err := filepath.EvalSymlinks(filepath.Join(config, "systemd/user/inir.service")); err == nil && target == "/dev/null" {
+		return false, false
+	}
+	sd := NewSystemd(runtimeDirOf(e))
+	if sd.Usable() {
+		state := sd.Show("inir.service", "LoadState", "UnitFileState")
+		if state["LoadState"] == "masked" || state["UnitFileState"] == "masked" || state["UnitFileState"] == "masked-runtime" {
+			return false, false
+		}
+		return true, state["LoadState"] == "loaded"
+	}
+	if st, err := os.Stat(filepath.Join(runtimeDirOf(e), "systemd/private")); err == nil && st.Mode()&os.ModeSocket != 0 {
+		return true, false
+	}
+	dir := filepath.Join(config, "service/inir")
+	if _, err := os.Lstat(filepath.Join(dir, "down")); !os.IsNotExist(err) {
+		return false, false
+	}
+	r := Runit{Dir: dir, Launcher: filepath.Join(e.home("XDG_BIN_HOME", ".local/bin"), "inir")}
+	status, err := r.Status()
+	return true, err == nil && strings.HasPrefix(status, "run:")
+}
