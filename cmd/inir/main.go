@@ -398,6 +398,12 @@ func main() {
 			if len(args) >= 2 && args[1] == "widgets" {
 				os.Exit(hub.WidgetCommand(hub.Default(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) >= 2 && args[1] == "hub-plugins" {
+				os.Exit(hub.InstallerPluginsCommand(hub.Default(), args[2:], os.Stdout, os.Stderr))
+			}
+			if len(args) >= 2 && args[1] == "gsr-source" {
+				os.Exit(deps.GSRCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "runtime-maintenance" {
 				os.Exit(payload.MaintenanceCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
