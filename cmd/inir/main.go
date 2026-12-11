@@ -86,6 +86,8 @@ func main() {
 			if code, handled := runDoctor(args[1:]); handled {
 				os.Exit(code)
 			}
+		case "repair":
+			os.Exit(runRepair(args[1:]))
 		case "channel":
 			os.Exit(installer.Channel(args[1:]))
 		case "find":

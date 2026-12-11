@@ -80,6 +80,58 @@ func runDebugLogs(args []string) int {
 	return code
 }
 
+// Repair uses the same Doctor, session ownership and log reader as the
+// individual native commands. A failed repair must not restart the shell.
+func runRepair(args []string) int {
+	opts, ok := parseLifecycle("repair", args)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "usage: inir repair [-c DIR]")
+		return 2
+	}
+	env := doctor.NewEnv()
+	desktop := session.Resolve(session.NewEnv(os.Environ()), session.NewSystemd(env.RuntimeHome))
+	named := opts.dir
+	if named == "" {
+		named = env.Getenv("INIR_RUNTIME_DIR")
+	}
+	dir, err := lifecycleDir(named, session.ShellDisplay(desktop), shell.ConfigDirs())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "inir repair:", err)
+		return 1
+	}
+	// All three operations must address the same payload, including explicit
+	// -c paths. Do not let the log reader fall back to another live instance.
+	if err := os.Setenv("INIR_RUNTIME_DIR", dir); err != nil {
+		fmt.Fprintln(os.Stderr, "inir repair:", err)
+		return 1
+	}
+	if st, err := os.Stat(filepath.Join(dir, "setup")); err == nil && st.Mode().IsRegular() && st.Mode()&0111 != 0 {
+		if err := os.Setenv("INIR_SETUP_DIR", dir); err != nil {
+			fmt.Fprintln(os.Stderr, "inir repair:", err)
+			return 1
+		}
+	}
+	fmt.Println("\n== running doctor ==")
+	if code, _ := runDoctor(nil); code != 0 {
+		return code
+	}
+	if session.ShellDisplay(desktop) == "" {
+		fmt.Println("\n== no graphical session ==")
+		fmt.Println("doctor finished, but restart was skipped because there is no live display.")
+		return 0
+	}
+	fmt.Println("\n== restarting shell ==")
+	if code, _ := runLifecycle("restart", []string{"-c", dir}); code != 0 {
+		return code
+	}
+	fmt.Println("repair restart finished\n\n== recent logs ==")
+	if code := runLogs(nil); code != 0 {
+		return code
+	}
+	fmt.Println("\n== filtered errors ==")
+	return runLogs([]string{"--issues"})
+}
+
 // Explicit payloads always win. Otherwise prefer an instance on this display,
 // not merely a live instance somewhere in the user's runtime directory.
 func lifecycleDir(named, display string, dirs []string) (string, error) {
