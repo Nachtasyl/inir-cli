@@ -345,6 +345,9 @@ func main() {
 				}
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "sddm-theme" {
+				os.Exit(session.SDDMThemeCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdin, os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "install-files" {
 				os.Exit(payload.InstallFilesCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
