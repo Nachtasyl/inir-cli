@@ -113,6 +113,8 @@ func main() {
 			os.Exit(runLogs(args[1:]))
 		case "status":
 			os.Exit(runStatus(args[1:]))
+		case "config":
+			os.Exit(runConfig(args[1:]))
 		case "version":
 			os.Exit(runVersion(args[1:]))
 		case "start", "stop", "restart", "kill":
@@ -143,6 +145,9 @@ func main() {
 		case "rollback":
 			os.Exit(installer.Rollback(args[1:]))
 		case "setup":
+			if len(args) > 1 && args[1] == "config" {
+				os.Exit(runConfig(args[2:]))
+			}
 			if len(args) > 1 && args[1] == "install" && installer.Interactive(args[2:]) {
 				os.Exit(installer.Main(args[2:]))
 			}
@@ -257,6 +262,23 @@ func main() {
 				}
 			}
 		case "cli":
+			if len(args) >= 2 {
+				switch args[1] {
+				case "config", "backup", "rollback":
+					if len(args) == 3 && args[2] == "--probe" {
+						fmt.Println(args[1] + "-v1")
+						return
+					}
+					switch args[1] {
+					case "config":
+						os.Exit(runConfig(args[2:]))
+					case "backup":
+						os.Exit(installer.Backup(args[2:]))
+					case "rollback":
+						os.Exit(installer.Rollback(args[2:]))
+					}
+				}
+			}
 			if len(args) >= 2 && args[1] == "widgets" {
 				os.Exit(hub.WidgetCommand(hub.Default(), args[2:], os.Stdout, os.Stderr))
 			}
