@@ -115,6 +115,8 @@ func main() {
 			os.Exit(runLogs(args[1:]))
 		case "status":
 			os.Exit(runStatus(args[1:]))
+		case "info":
+			os.Exit(runInfo(args[1:]))
 		case "config":
 			os.Exit(runConfig(args[1:]))
 		case "my-changes":
@@ -149,6 +151,9 @@ func main() {
 		case "rollback":
 			os.Exit(installer.Rollback(args[1:]))
 		case "setup":
+			if len(args) > 1 && args[1] == "info" {
+				os.Exit(runInfo(args[2:]))
+			}
 			if len(args) > 1 && args[1] == "config" {
 				os.Exit(runConfig(args[2:]))
 			}
@@ -277,12 +282,14 @@ func main() {
 			}
 			if len(args) >= 2 {
 				switch args[1] {
-				case "config", "backup", "rollback", "my-changes":
+				case "config", "backup", "rollback", "my-changes", "info":
 					if len(args) == 3 && args[2] == "--probe" {
 						fmt.Println(args[1] + "-v1")
 						return
 					}
 					switch args[1] {
+					case "info":
+						os.Exit(runInfo(args[2:]))
 					case "config":
 						os.Exit(runConfig(args[2:]))
 					case "my-changes":
