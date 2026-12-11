@@ -72,12 +72,16 @@ func blobDigest(id string, size int64) (hash.Hash, error) {
 // without a known baseline are not local modifications. Never follow links
 // out of the installed tree (including Hub-owned plugin directories).
 func InstalledModifications(ctx context.Context, target, repo string) ([]string, error) {
+	return installedModifications(ctx, target, ".inir-manifest", repo)
+}
+
+func installedModifications(ctx context.Context, target, manifest, repo string) ([]string, error) {
 	root, err := os.OpenRoot(target)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	data, original, err := readManifest(root, ".inir-manifest")
+	data, original, err := readManifest(root, manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +181,7 @@ func InstalledModifications(ctx context.Context, target, repo string) ([]string,
 			result = append(result, name)
 		}
 	}
-	_, after, err := readManifest(root, ".inir-manifest")
+	_, after, err := readManifest(root, manifest)
 	if err != nil || after == nil || !sameEntry(original, after) {
 		return nil, errors.New("installed manifest changed during comparison")
 	}

@@ -262,6 +262,9 @@ func main() {
 				}
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "user-modifications" {
+				os.Exit(payload.UserChangesCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 {
 				switch args[1] {
 				case "config", "backup", "rollback":
