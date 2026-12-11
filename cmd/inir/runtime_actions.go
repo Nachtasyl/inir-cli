@@ -222,18 +222,7 @@ func runVoiceRecord(args []string) int {
 }
 
 func runYtDlp(args []string) int {
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return 1
-		}
-		data = filepath.Join(home, ".local", "share")
-	}
-	path, err := exec.LookPath(filepath.Join(data, "inir", "yt-dlp", "yt-dlp"))
-	if err != nil {
-		path, err = exec.LookPath("yt-dlp")
-	}
+	path, err := ytDlpExecutable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "iNiR YT Music runtime: yt-dlp is unavailable")
 		return 127

@@ -308,6 +308,18 @@ func main() {
 			os.Exit(runKeyringUnlock())
 		case "__record-voice":
 			os.Exit(runVoiceRecord(args[1:]))
+		case "__package-catalog":
+			os.Exit(runCatalogQuery(args[1:]))
+		case "__package-terminal":
+			os.Exit(runCatalogTerminal(args[1:]))
+		case "__media-probe":
+			os.Exit(runMediaProbe(args[1:]))
+		case "__media-browser-key":
+			os.Exit(runMediaBrowserKey(args[1:]))
+		case "__media-with-cookies":
+			os.Exit(runMediaWithCookies(args[1:]))
+		case "__xembed-proxy":
+			os.Exit(runXembedProxy(args[1:]))
 		case "__yt-dlp":
 			os.Exit(runYtDlp(args[1:]))
 		case "__launch-privileged-gui":
