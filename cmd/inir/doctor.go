@@ -11,6 +11,29 @@ import (
 	"github.com/snowarch/inir-cli/internal/ui"
 )
 
+func runVoidPreflight(name string, args []string) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		fmt.Println(name + "-v1")
+		return 0
+	}
+	if len(args) != 0 {
+		return 2
+	}
+	var out string
+	var code int
+	if name == "void-graphics" {
+		out, code = doctor.GraphicsPreflight(os.Getenv)
+	} else {
+		out, code = doctor.VoidReleaseProfile(os.Getenv)
+	}
+	if code != 0 {
+		fmt.Fprintln(os.Stderr, out)
+	} else {
+		fmt.Println(out)
+	}
+	return code
+}
+
 // runDoctor is `inir doctor [--check] [--json] [-y] [--only=N,M] [WHAT...]`.
 // --check changes nothing. The launcher keeps --fix-abi, --perf and -c.
 func runDoctor(args []string) (int, bool) {

@@ -299,18 +299,7 @@ func main() {
 		case "__recognize-music":
 			os.Exit(runSongRec(args[1:]))
 		case "__void-graphics", "__void-release-profile":
-			out, code := "", 0
-			if args[0] == "__void-graphics" {
-				out, code = doctor.GraphicsPreflight(os.Getenv)
-			} else {
-				out, code = doctor.VoidReleaseProfile(os.Getenv)
-			}
-			if code != 0 {
-				fmt.Fprintln(os.Stderr, out)
-			} else {
-				fmt.Println(out)
-			}
-			os.Exit(code)
+			os.Exit(runVoidPreflight(args[0][2:], args[1:]))
 		case "__set-avatar":
 			os.Exit(runSetAvatar(args[1:]))
 		case "__keyring-lookup":
@@ -370,6 +359,8 @@ func main() {
 			}
 			if len(args) >= 2 {
 				switch args[1] {
+				case "void-graphics", "void-release-profile":
+					os.Exit(runVoidPreflight(args[1], args[2:]))
 				case "config", "backup", "rollback", "my-changes", "info":
 					if len(args) == 3 && args[2] == "--probe" {
 						fmt.Println(args[1] + "-v1")
