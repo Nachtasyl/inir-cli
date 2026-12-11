@@ -446,6 +446,9 @@ func main() {
 			if len(args) >= 2 && args[1] == "update-check" {
 				os.Exit(updatecheck.Command(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) >= 2 && args[1] == "repository-update" {
+				os.Exit(updatecheck.RepositoryCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "update-context" {
 				if len(args) == 3 && args[2] == "--probe" {
 					fmt.Println("update-context-v1")

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"github.com/snowarch/inir-cli/internal/session"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/snowarch/inir-cli/internal/buildinfo"
 	"github.com/snowarch/inir-cli/internal/prebuilt"
 	"github.com/snowarch/inir-cli/internal/shell"
+	"github.com/snowarch/inir-cli/internal/updatecheck"
 )
 
 // Step is one numbered check. Fixer marks the steps whose bash function repairs what it finds; what a check can repair
@@ -560,24 +562,9 @@ func remoteState(root, branch string) int {
 	if !exists(filepath.Join(root, ".git")) {
 		return 2
 	}
-	if _, code := run(60*time.Second, "git", "-C", root, "fetch", "origin", "--quiet"); code != 0 {
-		return 2
-	}
-	out, code := stdout(10*time.Second, "git", "-C", root, "rev-list", "--left-right", "--count", "HEAD...origin/"+branch)
-	if code != 0 {
-		return 2
-	}
-	var local, remote int
-	fmt.Sscan(out, &local, &remote)
-	switch {
-	case local == 0 && remote == 0:
-		return 1
-	case local == 0:
-		return 0
-	case remote == 0:
-		return 3
-	}
-	return 4
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	return updatecheck.RepositoryState(ctx, root, branch)
 }
 
 // --- 4, 5 ---------------------------------------------------------------------
