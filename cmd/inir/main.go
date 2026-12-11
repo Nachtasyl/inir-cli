@@ -248,6 +248,19 @@ func main() {
 			os.Exit(runClipboard(args[1:]))
 		case "__clipboard-image-store":
 			os.Exit(runClipboardImageStore())
+		case "__void-graphics", "__void-release-profile":
+			out, code := "", 0
+			if args[0] == "__void-graphics" {
+				out, code = doctor.GraphicsPreflight(os.Getenv)
+			} else {
+				out, code = doctor.VoidReleaseProfile(os.Getenv)
+			}
+			if code != 0 {
+				fmt.Fprintln(os.Stderr, out)
+			} else {
+				fmt.Println(out)
+			}
+			os.Exit(code)
 		case "__set-avatar":
 			os.Exit(runSetAvatar(args[1:]))
 		case "__keyring-lookup":

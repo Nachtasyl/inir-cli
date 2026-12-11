@@ -1591,15 +1591,7 @@ func (c *checker) graphics(s *step) {
 		s.pass("Graphics preflight not required for " + name)
 		return
 	}
-	probe := filepath.Join(c.e.ConfDir, "scripts", "check-void-graphics.sh")
-	if !isFile(probe) {
-		probe = filepath.Join(c.e.RepoRoot, "scripts", "check-void-graphics.sh")
-	}
-	if !isFile(probe) {
-		s.fail("Void graphics preflight helper is missing")
-		return
-	}
-	out, code := run(60*time.Second, "bash", probe)
+	out, code := GraphicsPreflight(c.e.Getenv)
 	first, rest, _ := strings.Cut(strings.TrimRight(out, "\n"), "\n")
 	if code == 0 {
 		s.pass(first)
