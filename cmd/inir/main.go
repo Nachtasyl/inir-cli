@@ -251,6 +251,12 @@ func main() {
 			os.Exit(0)
 		case "__ai-request":
 			os.Exit(runAIRequest())
+		case "__compositor-settings":
+			if err := session.CompositorSettings(args[1:], os.Stdout, os.Stderr); err != nil {
+				fmt.Fprintln(os.Stderr, "inir compositor settings:", err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "__private-file":
 			os.Exit(runPrivateFile(args[1:]))
 		case "__cliphist":

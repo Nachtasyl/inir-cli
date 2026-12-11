@@ -295,7 +295,11 @@ func publishCompositorFileChecked(path string, data, expected []byte, info os.Fi
 		f.Close()
 		return err
 	}
-	if err = f.Chmod(0644); err != nil {
+	mode := os.FileMode(0644)
+	if st != nil {
+		mode = st.Mode().Perm()
+	}
+	if err = f.Chmod(mode); err != nil {
 		f.Close()
 		return err
 	}
