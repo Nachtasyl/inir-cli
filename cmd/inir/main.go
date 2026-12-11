@@ -258,6 +258,12 @@ func main() {
 			os.Exit(runExecAt(args[1:]))
 		case "__parent-bound":
 			os.Exit(runParentBound(args[1:]))
+		case "__awww":
+			os.Exit(runAwwwBackend(args[1:]))
+		case "__web-wallpaper-runner":
+			os.Exit(runWebWallpaperRunner())
+		case "__web-wallpaper-stop":
+			os.Exit(runWebWallpaperStop(args[1:]))
 		case "__open-directory":
 			os.Exit(runOpenDirectory(args[1:]))
 		case "__power":
