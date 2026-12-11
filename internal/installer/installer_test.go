@@ -14,6 +14,17 @@ import (
 	"github.com/snowarch/inir-cli/internal/ui"
 )
 
+func TestIsTTYRejectsNullDevice(t *testing.T) {
+	f, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTTY(f) {
+		t.Fatal("/dev/null is not an interactive terminal")
+	}
+}
+
 func TestUpdateRunOwnsStatusAndLog(t *testing.T) {
 	state := t.TempDir()
 	setup := t.TempDir()

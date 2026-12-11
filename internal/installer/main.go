@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/snowarch/inir-cli/internal/doctor"
 	"github.com/snowarch/inir-cli/internal/session"
@@ -260,6 +261,5 @@ func lastLines(path string, n int) []string {
 }
 
 func isTTY(f *os.File) bool {
-	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(f.Fd())
 }
