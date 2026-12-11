@@ -252,6 +252,24 @@ func main() {
 			os.Exit(0)
 		case "__clipboard-copy":
 			os.Exit(runClipboard(args[1:]))
+		case "__launch-app":
+			os.Exit(runLaunchApp(args[1:]))
+		case "__exec-at":
+			os.Exit(runExecAt(args[1:]))
+		case "__parent-bound":
+			os.Exit(runParentBound(args[1:]))
+		case "__open-directory":
+			os.Exit(runOpenDirectory(args[1:]))
+		case "__power":
+			os.Exit(runPowerAction(args[1:]))
+		case "__has-command":
+			if len(args) != 2 {
+				os.Exit(2)
+			}
+			if _, err := exec.LookPath(args[1]); err != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "__easyeffects-eq":
 			os.Exit(runEasyEffects(args[1:]))
 		case "__window-capture":
