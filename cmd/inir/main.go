@@ -68,6 +68,10 @@ func main() {
 			os.Exit(runOverlay(args[0], args[1:]))
 		case "browser":
 			os.Exit(runBrowser(args[1:]))
+		case "terminal":
+			os.Exit(runTerminal(args[1:]))
+		case "close-window":
+			os.Exit(runCloseWindow(args[1:]))
 		case "man":
 			if len(args) == 1 {
 				os.Exit(runMan())
