@@ -252,6 +252,10 @@ func main() {
 			os.Exit(runGeminiWallpaper(args[1:]))
 		case "__gemini-translate":
 			os.Exit(runGeminiTranslate(args[1:]))
+		case "__ocr":
+			os.Exit(runOCR(args[1:]))
+		case "__recognize-music":
+			os.Exit(runSongRec(args[1:]))
 		case "__void-graphics", "__void-release-profile":
 			out, code := "", 0
 			if args[0] == "__void-graphics" {
