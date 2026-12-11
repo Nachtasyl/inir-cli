@@ -25,7 +25,6 @@ import (
 	"github.com/snowarch/inir-cli/internal/doctor"
 	"github.com/snowarch/inir-cli/internal/hub"
 	"github.com/snowarch/inir-cli/internal/installer"
-	"github.com/snowarch/inir-cli/internal/ipc"
 	"github.com/snowarch/inir-cli/internal/look"
 	"github.com/snowarch/inir-cli/internal/payload"
 	"github.com/snowarch/inir-cli/internal/prebuilt"
@@ -366,9 +365,12 @@ func main() {
 			// `inir ipc TARGET FUNCTION ARGS` names a target outright, so a command of the same name
 			// (settings, hub) does not shadow it; the shell's own calls take this form.
 			if dir, targetArgs, ok := ipcArgs(args[1:]); ok {
-				if code, handled := callTargetIn(dir, targetArgs); handled {
+				if code, handled := dispatchIPC(dir, targetArgs, true); handled {
 					os.Exit(code)
 				}
+			} else {
+				fmt.Fprintln(os.Stderr, "Usage: inir ipc [-c PATH] <target> <function> [args...]")
+				os.Exit(2)
 			}
 		case "cli":
 			if len(args) >= 2 && args[1] == "sddm-theme" {
@@ -501,24 +503,25 @@ func main() {
 	delegate(args)
 }
 
-// callIPC runs `inir <target> <function> [args]` against a live shell. It only
-// takes calls whose target and function the shell declares and whose shell is
-// already running; the launcher keeps everything that needs a decision
-// (starting the shell, help, errors, flags, special cases).
+// callIPC handles the shell's target namespace, after public commands have
+// had their turn. A missing shell and an operational failure are native
+// results, never reasons to execute the same request a second time in Bash.
 func callIPC(args []string) (int, bool) {
-	if len(args) < 2 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[1], "-") {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "__") {
 		return 0, false
 	}
-	if _, ok := cli.Lookup(args[0]); ok {
-		return 0, false
+	if command, ok := cli.LookupAny(args[0]); ok {
+		if command.Target == "" || (args[0] == "dev" && len(args) > 1 && args[1] == "audit") {
+			return 0, false
+		}
 	}
-	return callTarget(args)
+	return dispatchNamedIPC(args)
 }
 
 // callTarget makes `TARGET FUNCTION ARGS` an IPC call on the running shell when the shell
 // declares both; anything else goes to the launcher.
 func callTarget(args []string) (int, bool) {
-	return callTargetIn("", args)
+	return dispatchIPC("", args, false)
 }
 
 func ipcArgs(args []string) (string, []string, bool) {
@@ -540,32 +543,11 @@ func ipcArgs(args []string) (string, []string, bool) {
 	return "", nil, false
 }
 
-func callTargetIn(config string, args []string) (int, bool) {
-	if len(args) < 2 {
-		return 0, false
-	}
-	dir, pid, ok := windowShell(config)
-	if !ok {
-		return 0, false
-	}
-	reg, err := ipc.Load(filepath.Join(dir, "scripts", "lib", "ipc.json"))
-	if err != nil {
-		return 0, false
-	}
-	target, ok := reg.Target(args[0])
-	if !ok {
-		return 0, false
-	}
-	if _, ok := target.Function(args[1]); !ok {
-		return 0, false
-	}
-	if target.Name == "lock" && args[1] == "prepareSleep" {
-		return 0, false
-	}
-	return callLiveTarget(pid, append([]string{target.Name}, args[1:]...))
+func callLiveTarget(pid int, args []string) (int, bool) {
+	return callLiveTargetTo(pid, args, os.Stdout, os.Stderr)
 }
 
-func callLiveTarget(pid int, args []string) (int, bool) {
+func callLiveTargetTo(pid int, args []string, out, errOut io.Writer) (int, bool) {
 	qs, ok := shell.Exe(fmt.Sprint(pid))
 	if !ok {
 		return 0, false
@@ -576,7 +558,7 @@ func callLiveTarget(pid int, args []string) (int, bool) {
 		cmd := exec.Command(qs, argv...)
 		cmd.Env = env
 		return cmd
-	}, os.Stdin, os.Stdout, os.Stderr, 500*time.Millisecond)
+	}, os.Stdin, out, errOut, 500*time.Millisecond)
 	return code, true
 }
 

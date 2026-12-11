@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/snowarch/inir-cli/internal/ipc"
 )
 
 func TestLauncherDirExplicit(t *testing.T) {
@@ -30,6 +32,70 @@ func TestLauncherDirExplicit(t *testing.T) {
 	}
 	if _, err := launcherDir(filepath.Join(root, "missing")); err == nil {
 		t.Fatal("invalid explicit directory fell back to the installed payload")
+	}
+}
+
+func TestNamedIPCArgs(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		dir  string
+		call []string
+		help bool
+	}{
+		{[]string{"wallpaper-selector", "-c", "/test path", "--", "open", "literal value"}, "/test path", []string{"wallpaper-selector", "open", "literal value"}, false},
+		{[]string{"lock", "status"}, "", []string{"lock", "status"}, false},
+		{[]string{"bar", "-c", "/test path", "--help"}, "/test path", []string{"bar"}, true},
+		{[]string{"bar"}, "", []string{"bar"}, false},
+	} {
+		dir, call, help, ok := namedIPCArgs(test.args)
+		if !ok || dir != test.dir || help != test.help || !reflect.DeepEqual(call, test.call) {
+			t.Fatalf("%v: %q %v %v %v", test.args, dir, call, help, ok)
+		}
+	}
+	for _, args := range [][]string{nil, {"bar", "-c"}, {"bar", "-c", ""}, {"bar", "--unknown"}} {
+		if _, _, _, ok := namedIPCArgs(args); ok {
+			t.Fatalf("accepted invalid arguments: %v", args)
+		}
+	}
+}
+
+func TestNativeIPCMessagesAndOptionalPanel(t *testing.T) {
+	var out bytes.Buffer
+	reg := &ipc.Registry{Targets: []ipc.Target{
+		{Name: "wallpaperSelector", Description: "Wallpaper selector. Open the panel."},
+		{Name: "lock", Description: "Lock the screen"},
+	}}
+	unknownTarget(&out, "wallpap", reg)
+	if !strings.Contains(out.String(), "wallpaperSelector") || !strings.Contains(out.String(), "Did you mean?") || strings.Contains(out.String(), "Lock the screen") {
+		t.Fatalf("unexpected suggestions: %q", out.String())
+	}
+	for _, function := range []string{"close", "hide", "deactivate", "dismiss"} {
+		if ipcNeedsShell(function) {
+			t.Fatalf("%s would start a stopped shell", function)
+		}
+	}
+	if !ipcNeedsShell("toggle") || !ipcNeedsShell("open") {
+		t.Fatal("opening actions cannot start shell")
+	}
+	config := filepath.Join(t.TempDir(), "config.json")
+	if equalizerDisabled(config) {
+		t.Fatal("missing config should use shell defaults")
+	}
+	for _, fixture := range []struct {
+		json     string
+		disabled bool
+	}{
+		{`{"enabledPanels":["iiEqualizer"]}`, false},
+		{`{"enabledPanels":["iiAudio"]}`, true},
+		{`{}`, true},
+		{`invalid`, true},
+	} {
+		if err := os.WriteFile(config, []byte(fixture.json), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if equalizerDisabled(config) != fixture.disabled {
+			t.Fatalf("unexpected panel state for %s", fixture.json)
+		}
 	}
 }
 

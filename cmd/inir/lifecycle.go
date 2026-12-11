@@ -166,6 +166,10 @@ func runLifecycle(action string, args []string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
+	return runLifecycleOptions(action, o)
+}
+
+func runLifecycleOptions(action string, o lifecycleOptions) (int, bool) {
 	e := session.NewEnv(os.Environ())
 	run := e.Get("XDG_RUNTIME_DIR")
 	if run == "" {
@@ -370,6 +374,9 @@ func runLifecycle(action string, args []string) (int, bool) {
 	cmd := exec.Command(bin, "-n", "-d", "-p", dir)
 	cmd.Env = e.List()
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if o.quiet {
+		cmd.Stdout = os.Stderr
+	}
 	if err := cmd.Run(); err != nil {
 		return fail(err)
 	}
