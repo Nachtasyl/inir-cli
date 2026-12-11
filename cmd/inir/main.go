@@ -308,6 +308,12 @@ func main() {
 			os.Exit(runKeyringUnlock())
 		case "__record-voice":
 			os.Exit(runVoiceRecord(args[1:]))
+		case "__plugin-entries":
+			if err := session.SyncPluginEntries(session.NewEnv(os.Environ()), args[1:]); err != nil {
+				fmt.Fprintln(os.Stderr, "inir plugin entries:", err)
+				os.Exit(1)
+			}
+			return
 		case "__package-catalog":
 			os.Exit(runCatalogQuery(args[1:]))
 		case "__package-terminal":
