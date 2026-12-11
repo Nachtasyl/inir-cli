@@ -250,6 +250,8 @@ func main() {
 				os.Exit(1)
 			}
 			os.Exit(0)
+		case "__cliphist":
+			os.Exit(runClipHistory(args[1:]))
 		case "__clipboard-copy":
 			os.Exit(runClipboard(args[1:]))
 		case "__launch-app":
