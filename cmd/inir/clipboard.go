@@ -106,6 +106,10 @@ func runClipboardImageStore() int {
 // the user's selection with an empty image or invalid PNG header. The same clipboard
 // owner is used for text, edited screenshots and the overlay.
 func runClipboard(args []string) int {
+	return runClipboardInput(args, os.Stdin)
+}
+
+func runClipboardInput(args []string, input io.Reader) int {
 	fail := func(err error) int { fmt.Fprintln(os.Stderr, "inir clipboard:", err); return 1 }
 	o, err := parseClipboard(args)
 	if err != nil {
@@ -157,7 +161,7 @@ func runClipboard(args []string) int {
 	} else if len(o.text) > 0 {
 		_, err = io.WriteString(f, strings.Join(o.text, " "))
 	} else {
-		_, err = io.Copy(f, os.Stdin)
+		_, err = io.Copy(f, input)
 	}
 	if err != nil {
 		return fail(err)
