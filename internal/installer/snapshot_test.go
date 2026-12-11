@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/snowarch/inir-cli/internal/doctor"
 )
 
 func snapshotWrite(t *testing.T, path, data string, mode os.FileMode) {
@@ -54,6 +56,34 @@ func snapshotFixture(t *testing.T) snapshotOptions {
 		t.Fatal(err)
 	}
 	return o
+}
+
+func TestManualSnapshotUsesInstalledIdentity(t *testing.T) {
+	o := snapshotFixture(t)
+	repo := filepath.Join(filepath.Dir(o.ConfigHome), "checkout")
+	pins, err := os.ReadFile(o.Pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotWrite(t, filepath.Join(repo, "sdata", "prebuilt.json"), string(pins), 0644)
+	snapshotWrite(t, filepath.Join(repo, "VERSION"), "3.2.1\n", 0644)
+	e := &doctor.Env{
+		Home: filepath.Dir(o.ConfigHome), ConfigHome: o.ConfigHome, ConfDir: o.Profile,
+		StateHome: o.StateHome, DataHome: o.DataHome, RepoRoot: repo,
+		RuntimeDir: filepath.Join(o.ConfigHome, "quickshell", "inir"), Getenv: func(string) string { return "" },
+	}
+	id, err := manualSnapshot(context.Background(), e, o.CLI, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := snapshotList(snapshotDir(e))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list: %+v %v", items, err)
+	}
+	m := items[0].meta
+	if items[0].name != id || m.Version != "3.2.0" || m.Before != "abcdef1" || m.Reason != "manual" || !m.NativeRestore {
+		t.Fatalf("snapshot identity: %+v", m)
+	}
 }
 
 func TestSnapshotPublicationAndRetention(t *testing.T) {

@@ -16,8 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"charm.land/huh/v2"
+	"github.com/snowarch/inir-cli/internal/doctor"
 	"github.com/snowarch/inir-cli/internal/hub"
 	"github.com/snowarch/inir-cli/internal/prebuilt"
+	"github.com/snowarch/inir-cli/internal/ui"
 	"golang.org/x/sys/unix"
 )
 
@@ -64,6 +67,7 @@ type savedSnapshot struct {
 	name  string
 	info  os.FileInfo
 	owned bool
+	meta  snapshotMetadata
 }
 
 func snapshots(root *os.Root) ([]savedSnapshot, error) {
@@ -104,7 +108,7 @@ func snapshots(root *os.Root) ([]savedSnapshot, error) {
 			(meta.ID != "" && meta.ID != name) {
 			continue
 		}
-		result = append(result, savedSnapshot{name, info, generatedSnapshot.MatchString(name) && meta.ID == name})
+		result = append(result, savedSnapshot{name, info, generatedSnapshot.MatchString(name) && meta.ID == name, meta})
 	}
 	slices.SortFunc(result, func(a, b savedSnapshot) int {
 		if n := b.info.ModTime().Compare(a.info.ModTime()); n != 0 {
@@ -388,17 +392,8 @@ func SnapshotCommand(ctx context.Context, args []string, out, errOut io.Writer) 
 			err = errors.New("snapshot directory must be absolute")
 			break
 		}
-		var root *os.Root
-		root, err = os.OpenRoot(args[1])
-		if os.IsNotExist(err) {
-			return 0
-		}
-		if err != nil {
-			break
-		}
-		defer root.Close()
 		var items []savedSnapshot
-		items, err = snapshots(root)
+		items, err = snapshotList(args[1])
 		if err == nil {
 			for _, item := range items {
 				fmt.Fprintln(out, item.name)
@@ -426,4 +421,213 @@ func SnapshotCommand(ctx context.Context, args []string, out, errOut io.Writer) 
 		return 1
 	}
 	return 0
+}
+
+func snapshotDir(e *doctor.Env) string {
+	return filepath.Join(e.StateHome, "quickshell", "snapshots")
+}
+
+func snapshotPins(e *doctor.Env) string {
+	if from := strings.TrimPrefix(e.Getenv("INIR_PREBUILT_FROM"), "file://"); from != "" {
+		path := filepath.Join(from, "prebuilt.json")
+		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
+			return path
+		}
+	}
+	return filepath.Join(e.RepoRoot, "sdata", "prebuilt.json")
+}
+
+func snapshotList(dir string) ([]savedSnapshot, error) {
+	root, err := os.OpenRoot(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return snapshots(root)
+}
+
+func snapshotConfirm(title, description string, initial bool) (bool, error) {
+	ok := initial
+	err := huh.NewForm(huh.NewGroup(huh.NewConfirm().
+		Title(title).Description(description).Value(&ok))).
+		WithTheme(ui.FormTheme(ui.Current())).WithKeyMap(ui.FormKeys()).
+		WithWidth(min(ui.Width()-4, 88)).WithAccessible(os.Getenv("ACCESSIBLE") != "").Run()
+	if errors.Is(err, huh.ErrUserAborted) {
+		return false, nil
+	}
+	return ok, err
+}
+
+func snapshotFlags(args []string) (bool, error) {
+	yes := false
+	for _, arg := range args {
+		switch arg {
+		case "-y", "--yes":
+			yes = true
+		case "-q", "--quiet":
+		default:
+			return false, fmt.Errorf("unknown option %q", arg)
+		}
+	}
+	if !yes && !(isTTY(os.Stdin) && isTTY(os.Stdout)) {
+		return false, errors.New("a non-interactive operation needs --yes")
+	}
+	return yes, nil
+}
+
+func manualSnapshot(ctx context.Context, e *doctor.Env, cli string, stderr io.Writer) (string, error) {
+	v := e.Version()
+	version, commit := v.Field("version"), v.Field("commit")
+	if v.InstallMode() == "repo-link" {
+		version = Version(e.RuntimeDir)
+		commit = git(e.RuntimeDir, "rev-parse", "--short", "HEAD")
+	}
+	if version == "" {
+		if data, err := os.ReadFile(filepath.Join(e.ConfDir, "version")); err == nil {
+			version = strings.TrimSpace(string(data))
+		}
+	}
+	if version == "" {
+		version = "0.0.0"
+	}
+	if commit == "" || commit == "unknown" {
+		commit = git(e.RepoRoot, "rev-parse", "--short", "HEAD")
+	}
+	if commit == "" {
+		commit = "unknown"
+	}
+	return createSnapshot(ctx, snapshotOptions{
+		Dir: snapshotDir(e), ConfigHome: e.ConfigHome, Profile: e.ConfDir,
+		StateHome: e.StateHome, DataHome: e.DataHome, Pins: snapshotPins(e),
+		CLI: cli, Keep: 10, Metadata: snapshotMetadata{
+			Before: commit, After: commit, Version: version, Reason: "manual",
+			Description: "Manual backup",
+		},
+	}, stderr)
+}
+
+func Backup(args []string) int {
+	yes, err := snapshotFlags(args)
+	e := doctor.NewEnv()
+	if err == nil && !yes {
+		var existing []savedSnapshot
+		existing, err = snapshotList(snapshotDir(e))
+		if err == nil {
+			var ok bool
+			ok, err = snapshotConfirm("Create a new snapshot?", fmt.Sprintf("%d existing snapshot(s).", len(existing)), true)
+			if err == nil && !ok {
+				return 0
+			}
+		}
+	}
+	if err == nil {
+		var cli, id string
+		cli, err = os.Executable()
+		if err == nil {
+			id, err = manualSnapshot(context.Background(), e, cli, os.Stderr)
+			if err == nil {
+				fmt.Printf("Snapshot created: %s\nRestore with: inir rollback\n", id)
+				return 0
+			}
+		}
+	}
+	fmt.Fprintln(os.Stderr, "inir backup:", err)
+	return 1
+}
+
+func nativeSnapshot(dir string, item savedSnapshot) bool {
+	if item.meta.Schema != 2 {
+		return false
+	}
+	if item.meta.NativeRestore {
+		return true
+	}
+	_, hubErr := os.Stat(filepath.Join(dir, item.name, "hub", "checkpoint.json"))
+	_, versionErr := os.Stat(filepath.Join(dir, item.name, "installed-version.json"))
+	return hubErr == nil && versionErr == nil
+}
+
+func Rollback(args []string) int {
+	if err := rollback(args); err != nil {
+		fmt.Fprintln(os.Stderr, "inir rollback:", err)
+		return 1
+	}
+	return 0
+}
+
+func rollback(args []string) error {
+	yes, err := snapshotFlags(args)
+	if err != nil {
+		return err
+	}
+	e := doctor.NewEnv()
+	if e.Version().UpdateStrategy() == "package-manager" {
+		return errors.New("use your package manager for shell payload changes; snapshot rollback is unavailable")
+	}
+	dir := snapshotDir(e)
+	items, err := snapshotList(dir)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return errors.New("no snapshots available; snapshots are created automatically before updates")
+	}
+	id := items[0].name
+	if isTTY(os.Stdin) && isTTY(os.Stdout) {
+		options := make([]huh.Option[string], 0, len(items)+1)
+		for _, item := range items {
+			m := item.meta
+			options = append(options, huh.NewOption(fmt.Sprintf("%s · %s · %s (%s)", m.Created, m.Version, m.Reason, m.Before), item.name))
+		}
+		options = append(options, huh.NewOption("Cancel", ""))
+		err = huh.NewForm(huh.NewGroup(huh.NewSelect[string]().
+			Title("Select snapshot to restore:").Options(options...).Value(&id))).
+			WithTheme(ui.FormTheme(ui.Current())).WithKeyMap(ui.FormKeys()).
+			WithWidth(min(ui.Width()-4, 88)).WithAccessible(os.Getenv("ACCESSIBLE") != "").Run()
+		if errors.Is(err, huh.ErrUserAborted) || id == "" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, item := range items {
+		if item.name != id {
+			continue
+		}
+		if !yes {
+			ok, err := snapshotConfirm("Continue with rollback?", fmt.Sprintf("Restore %s (%s) — %s", item.meta.Version, item.meta.Before, item.meta.Created), false)
+			if err != nil || !ok {
+				return err
+			}
+		}
+		if !nativeSnapshot(dir, item) {
+			setup := SetupDir(e)
+			if setup == "" {
+				return errors.New("legacy snapshot requires the installed setup")
+			}
+			cmd := exec.Command(filepath.Join(setup, "setup"), "rollback")
+			cmd.Dir = setup
+			cmd.Env = append(os.Environ(), "INIR_CLI_DELEGATED=1", "INIR_LEGACY_ROLLBACK_SNAPSHOT="+id)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return cmd.Run()
+		}
+		cliDest := ""
+		if (e.Getenv("INIR_FETCH_CLI") == "" || e.Getenv("INIR_FETCH_CLI") == "1") && e.Getenv("INIR_CLI") == "" {
+			cliDir := e.Getenv("INIR_CLI_DEST")
+			if cliDir == "" {
+				cliDir = filepath.Join(e.DataHome, "inir", "cli")
+			}
+			cliDest = filepath.Join(cliDir, "inir")
+		}
+		return restoreSnapshot(context.Background(), restoreOptions{
+			Dir: dir, ID: id, ConfigHome: e.ConfigHome, Profile: e.ConfDir,
+			StateHome: e.StateHome, DataHome: e.DataHome, Pins: snapshotPins(e),
+			BinHome: e.BinHome, Repo: e.RepoRoot, CLIDest: cliDest,
+		}, os.Stdout, os.Stderr)
+	}
+	return errors.New("invalid snapshot selection")
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -123,6 +124,56 @@ func TestNativeSnapshotRestore(t *testing.T) {
 	after, _ := os.Stat(config)
 	if !os.SameFile(first, after) {
 		t.Fatal("unchanged config unnecessarily replaced")
+	}
+}
+
+func TestPublicRollbackUsesNativeSnapshot(t *testing.T) {
+	o, lifecycle, snap := restoreFixture(t)
+	dir := filepath.Join(o.StateHome, "quickshell", "snapshots")
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(o.Dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	snapshotWrite(t, filepath.Join(o.Repo, "shell.qml"), "checkout", 0644)
+	snapshotWrite(t, filepath.Join(o.Repo, "setup"), "#!/bin/sh\nexit 99\n", 0755)
+	snapshotWrite(t, filepath.Join(o.Repo, ".git", "HEAD"), "ref: refs/heads/main\n", 0644)
+	pins, err := os.ReadFile(o.Pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotWrite(t, filepath.Join(o.Repo, "sdata", "prebuilt.json"), string(pins), 0644)
+	snapshotWrite(t, filepath.Join(o.Profile, "version.json"),
+		"{\"version\":\"3.2.1\",\"installMode\":\"repo-copy\",\"repoPath\":"+strconv.Quote(o.Repo)+"}", 0600)
+	for k, v := range map[string]string{
+		"INIR_RUNTIME_DIR": filepath.Join(o.ConfigHome, "quickshell", "inir"),
+		"INIR_SETUP_DIR":   o.Repo, "DOTS_CORE_CONFDIR": o.Profile,
+		"XDG_BIN_HOME": o.BinHome, "INIR_PREBUILT_FROM": "", "INIR_CLI": "",
+		"INIR_FETCH_CLI": "1", "INIR_CLI_DEST": filepath.Dir(o.CLIDest),
+	} {
+		t.Setenv(k, v)
+	}
+	if err := rollback([]string{"--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	snap = filepath.Join(dir, filepath.Base(snap))
+	for _, pair := range [][2]string{
+		{"installed-version.json", filepath.Join(o.Profile, "version.json")},
+		{"inir-cli", o.CLIDest},
+		{"inir/shell.qml", filepath.Join(o.ConfigHome, "quickshell", "inir", "shell.qml")},
+	} {
+		want, err := os.ReadFile(filepath.Join(snap, pair[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(pair[1])
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("restored %s: %q %v", pair[1], got, err)
+		}
+	}
+	if got, _ := os.ReadFile(lifecycle); string(got) != "stop\n" {
+		t.Fatalf("lifecycle: %s", got)
 	}
 }
 

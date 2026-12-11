@@ -134,6 +134,10 @@ func main() {
 		case "update":
 			installer.KeepCLI()
 			os.Exit(installer.Update(args[1:]))
+		case "backup":
+			os.Exit(installer.Backup(args[1:]))
+		case "rollback":
+			os.Exit(installer.Rollback(args[1:]))
 		case "setup":
 			if len(args) > 1 && args[1] == "install" && installer.Interactive(args[2:]) {
 				os.Exit(installer.Main(args[2:]))
@@ -141,6 +145,12 @@ func main() {
 			if len(args) > 1 && args[1] == "update" {
 				installer.KeepCLI()
 				os.Exit(installer.Update(args[2:]))
+			}
+			if len(args) > 1 && args[1] == "backup" {
+				os.Exit(installer.Backup(args[2:]))
+			}
+			if len(args) > 1 && args[1] == "rollback" {
+				os.Exit(installer.Rollback(args[2:]))
 			}
 		case "settings-window", "waffle-settings-window", "welcome", "kill-dialog":
 			if code, handled := runWindow(args[0], args[1:]); handled {
