@@ -117,6 +117,17 @@ func main() {
 			os.Exit(runStatus(args[1:]))
 		case "info":
 			os.Exit(runInfo(args[1:]))
+		case "bind":
+			e := session.Resolve(session.NewEnv(os.Environ()), session.NewSystemd(doctor.NewEnv().RuntimeHome))
+			family := "ii"
+			if cfg, err := loadConfig(); err == nil {
+				if value, ok := cfg.Get("panelFamily"); ok {
+					if name, ok := value.(string); ok && name != "" {
+						family = name
+					}
+				}
+			}
+			os.Exit(session.BindCommand(e, installedRegistry(), family, args[1:], os.Stdout, os.Stderr))
 		case "config":
 			os.Exit(runConfig(args[1:]))
 		case "my-changes":
