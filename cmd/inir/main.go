@@ -228,6 +228,18 @@ func main() {
 			os.Exit(0)
 		case "__clipboard-copy":
 			os.Exit(runClipboard(args[1:]))
+		case "__set-avatar":
+			os.Exit(runSetAvatar(args[1:]))
+		case "__keyring-lookup":
+			os.Exit(runKeyringLookup())
+		case "__keyring-unlock":
+			os.Exit(runKeyringUnlock())
+		case "__record-voice":
+			os.Exit(runVoiceRecord(args[1:]))
+		case "__yt-dlp":
+			os.Exit(runYtDlp(args[1:]))
+		case "__launch-privileged-gui":
+			os.Exit(runPrivilegedGUI(args[1:]))
 		case "cleanup-orphans":
 			if len(args) == 1 {
 				os.Exit(runCleanupOrphans())
