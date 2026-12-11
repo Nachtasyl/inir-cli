@@ -86,6 +86,8 @@ func main() {
 			if code, handled := runDoctor(args[1:]); handled {
 				os.Exit(code)
 			}
+		case "repair":
+			os.Exit(runRepair(args[1:]))
 		case "channel":
 			os.Exit(installer.Channel(args[1:]))
 		case "find":
@@ -113,6 +115,19 @@ func main() {
 			os.Exit(runLogs(args[1:]))
 		case "status":
 			os.Exit(runStatus(args[1:]))
+		case "info":
+			os.Exit(runInfo(args[1:]))
+		case "bind":
+			e := session.Resolve(session.NewEnv(os.Environ()), session.NewSystemd(doctor.NewEnv().RuntimeHome))
+			family := "ii"
+			if cfg, err := loadConfig(); err == nil {
+				if value, ok := cfg.Get("panelFamily"); ok {
+					if name, ok := value.(string); ok && name != "" {
+						family = name
+					}
+				}
+			}
+			os.Exit(session.BindCommand(e, installedRegistry(), family, args[1:], os.Stdout, os.Stderr))
 		case "config":
 			os.Exit(runConfig(args[1:]))
 		case "my-changes":
@@ -147,6 +162,9 @@ func main() {
 		case "rollback":
 			os.Exit(installer.Rollback(args[1:]))
 		case "setup":
+			if len(args) > 1 && args[1] == "info" {
+				os.Exit(runInfo(args[2:]))
+			}
 			if len(args) > 1 && args[1] == "config" {
 				os.Exit(runConfig(args[2:]))
 			}
@@ -287,12 +305,14 @@ func main() {
 			}
 			if len(args) >= 2 {
 				switch args[1] {
-				case "config", "backup", "rollback", "my-changes":
+				case "config", "backup", "rollback", "my-changes", "info":
 					if len(args) == 3 && args[2] == "--probe" {
 						fmt.Println(args[1] + "-v1")
 						return
 					}
 					switch args[1] {
+					case "info":
+						os.Exit(runInfo(args[2:]))
 					case "config":
 						os.Exit(runConfig(args[2:]))
 					case "my-changes":

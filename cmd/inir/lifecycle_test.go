@@ -23,11 +23,22 @@ func TestLifecycleFlags(t *testing.T) {
 		{"stop", []string{"--daemon"}, false, false, false, ""},
 		{"start", []string{"-c"}, false, false, false, ""},
 		{"run", []string{"--session"}, false, true, false, ""},
+		{"repair", []string{"-c", "/tmp/c"}, true, false, false, "/tmp/c"},
+		{"repair", []string{"--quiet"}, false, false, false, ""},
 	} {
 		got, ok := parseLifecycle(tc.verb, tc.args)
 		if ok != tc.ok || (ok && (got.foreground != tc.foreground || got.quiet != tc.quiet || got.dir != tc.dir)) {
 			t.Fatalf("%s %v: %+v %v", tc.verb, tc.args, got, ok)
 		}
+	}
+}
+
+func TestRepairRejectsInvalidPayloadBeforeDoctor(t *testing.T) {
+	if code := runRepair([]string{"--bogus"}); code != 2 {
+		t.Fatalf("invalid repair arguments returned %d", code)
+	}
+	if code := runRepair([]string{"-c", filepath.Join(t.TempDir(), "missing")}); code != 1 {
+		t.Fatalf("invalid repair payload returned %d", code)
 	}
 }
 func TestLifecycleExplicitPayload(t *testing.T) {
