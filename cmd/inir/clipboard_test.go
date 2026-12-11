@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
 	"net"
@@ -10,6 +11,40 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestClipboardImageStore(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	out := filepath.Join(dir, "image")
+	t.Setenv("TEST_CLIP_IMAGE", out)
+	if err := os.WriteFile(filepath.Join(dir, "cliphist"), []byte("#!/bin/sh\n[ \"$1\" = store ] && cat > \"$TEST_CLIP_IMAGE\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, fmt.Sprintf("inir-window-preview-capture-%d", os.Getuid()))
+	payload := []byte{0, 1, 255, 10, 0}
+	if err := os.WriteFile(marker, []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+		t.Fatal(err)
+	}
+	input := bytes.NewReader(payload)
+	if err := storeClipboardImage(input, dir, os.Getuid()); err != nil || input.Len() != 0 {
+		t.Fatalf("preview was not consumed: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("preview reached history")
+	}
+	if err := os.WriteFile(marker, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeClipboardImage(bytes.NewReader(payload), dir, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(out); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("normal image: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("stale marker not removed")
+	}
+}
 
 func TestClipboardOptions(t *testing.T) {
 	o, err := parseClipboard([]string{"--primary", "--type=image/png", "--", "--screen"})

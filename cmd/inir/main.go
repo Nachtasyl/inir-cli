@@ -246,6 +246,8 @@ func main() {
 			os.Exit(0)
 		case "__clipboard-copy":
 			os.Exit(runClipboard(args[1:]))
+		case "__clipboard-image-store":
+			os.Exit(runClipboardImageStore())
 		case "__set-avatar":
 			os.Exit(runSetAvatar(args[1:]))
 		case "__keyring-lookup":

@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/snowarch/inir-cli/internal/session"
@@ -68,6 +70,36 @@ func clipboardMIME(b []byte) string {
 		return "image/gif"
 	}
 	return ""
+}
+
+// Niri's internal window screenshots briefly own the image selection.
+// Consume these events without inserting them into the user's history.
+func storeClipboardImage(input io.Reader, runtimeDir string, uid int) error {
+	marker := filepath.Join(runtimeDir, fmt.Sprintf("inir-window-preview-capture-%d", uid))
+	if data, err := os.ReadFile(marker); err == nil {
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err == nil && pid > 0 && syscall.Kill(pid, 0) == nil {
+			_, err := io.Copy(io.Discard, input)
+			return err
+		}
+		// A terminated capture must not disable history permanently.
+		_ = os.Remove(marker)
+	}
+	cmd := exec.Command("cliphist", "store")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+func runClipboardImageStore() int {
+	run := os.Getenv("XDG_RUNTIME_DIR")
+	if run == "" {
+		run = "/tmp"
+	}
+	if err := storeClipboardImage(os.Stdin, run, os.Getuid()); err != nil {
+		fmt.Fprintln(os.Stderr, "inir clipboard image:", err)
+		return 1
+	}
+	return 0
 }
 
 // Copying a screen is a single operation: a failed capture must not replace
