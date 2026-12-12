@@ -535,6 +535,12 @@ func main() {
 				}
 				return
 			}
+			if len(args) >= 2 && args[1] == "setup-services" {
+				os.Exit(deps.SetupServicesCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
+			}
+			if len(args) >= 2 && args[1] == "setup-super" {
+				os.Exit(session.SuperCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "setup-groups" {
 				os.Exit(deps.SetupGroupsCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}
