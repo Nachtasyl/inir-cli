@@ -69,6 +69,10 @@ func main() {
 				os.Exit(runPath(args[1:]))
 			}
 			os.Exit(runOverlay(args[0], args[1:]))
+		case "dev":
+			if len(args) > 1 && args[1] == "audit" {
+				os.Exit(runDevAudit(args[2:]))
+			}
 		case "colorpicker":
 			os.Exit(runOverlay(args[0], args[1:]))
 		case "browser":
@@ -578,7 +582,7 @@ func callIPC(args []string) (int, bool) {
 		return 0, false
 	}
 	if command, ok := cli.LookupAny(args[0]); ok {
-		if command.Target == "" || (args[0] == "dev" && len(args) > 1 && args[1] == "audit") {
+		if command.Target == "" {
 			return 0, false
 		}
 	}
