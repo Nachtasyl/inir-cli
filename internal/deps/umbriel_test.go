@@ -102,7 +102,7 @@ func TestUmbrielBuildCurrent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := writeUmbrielRecord(umbrielRecord(data), p.Identity()); err != nil {
+	if err := writeProviderRecord(umbrielRecord(data), p.Identity()); err != nil {
 		t.Fatal(err)
 	}
 	sys := System{Query: func(string, ...string) (string, int) { return "lib.so => /usr/lib/lib.so", 0 }}

@@ -58,3 +58,24 @@ func TestNetworkRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestWarpReleaseAndOwnership(t *testing.T) {
+	sum := "95d33c2b4fc42f21c204981c51470a6a679d618fb0b78ee64bdd0db142230c55"
+	for _, name := range []string{"pool/warp.deb", "../warp.deb"} {
+		release := warpRelease("Package: cloudflare-warp\nVersion: 2026.7.1\nFilename: "+name+"\nSHA256: "+sum, nil)
+		if (len(release) == 3) != (name == "pool/warp.deb") {
+			t.Fatal(release)
+		}
+	}
+	dir := t.TempDir()
+	root := func(...string) error { t.Fatal("changed protected service"); return nil }
+	if warpService(dir+"/warp", dir+"/link", false, root) != 10 {
+		t.Fatal("no consent requested")
+	}
+	if err := os.Mkdir(dir+"/warp", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if warpService(dir+"/warp", dir+"/link", true, root) != 0 {
+		t.Fatal("foreign service")
+	}
+}

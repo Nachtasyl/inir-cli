@@ -96,7 +96,7 @@ func umbrielJobs(meminfo string, cores int) int {
 	return max(1, min(jobs, cores))
 }
 
-func writeUmbrielRecord(path, identity string) error {
+func writeProviderRecord(path, identity string) error {
 	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
 		return fmt.Errorf("preserving nonregular build record: %s", path)
 	} else if err != nil && !os.IsNotExist(err) {
@@ -105,7 +105,7 @@ func writeUmbrielRecord(path, identity string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".umbriel-")
+	f, err := os.CreateTemp(filepath.Dir(path), ".inir-provider-")
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (p compositorProvider) buildUmbriel(payload, distro string) error {
 	if !builtBinaryRuns(p.sys, filepath.Join(umbrielPrefix, "bin/umbriel")) || !builtBinaryRuns(p.sys, filepath.Join(umbrielPrefix, "libexec/xdg-desktop-portal-umbriel")) {
 		return fmt.Errorf("installed Umbriel or its portal cannot load its libraries")
 	}
-	if err := writeUmbrielRecord(umbrielRecord(dataHome), pins.Identity()); err != nil {
+	if err := writeProviderRecord(umbrielRecord(dataHome), pins.Identity()); err != nil {
 		return err
 	}
 	fmt.Fprintf(p.out, "Umbriel %.12s and its portal installed in %s\n", pins.Commit, umbrielPrefix)
