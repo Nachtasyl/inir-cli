@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -119,5 +120,27 @@ func TestRestorePreservedUserChanges(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(outside, "private.qml")); string(got) != "untouched" {
 		t.Fatal("external file changed")
+	}
+}
+
+func TestLegacyRuntimePreserved(t *testing.T) {
+	_, repo := fixture(t)
+	dir, backups := t.TempDir(), t.TempDir()
+	put(t, dir, "modules/common/Main.qml", "custom")
+	put(t, dir, ".ii-manifest", "old")
+	put(t, dir, "scripts/run.sh", "#!/bin/sh\ntrue\n")
+	out := new(strings.Builder)
+	if err := compareLegacy(t.Context(), dir, repo, out); err != nil || out.String() != "modules/common/Main.qml\n" {
+		t.Fatal(err, out.String())
+	}
+	backup, err := preserveChanges(t.Context(), dir, backups, "", "", "", 5, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(backup, "legacy-runtime/modules/common/Main.qml")); err != nil || string(b) != "custom" {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(backup, "legacy-runtime/.ii-manifest")); !os.IsNotExist(err) {
+		t.Fatal("manifest copied")
 	}
 }

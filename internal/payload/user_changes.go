@@ -2,12 +2,14 @@ package payload
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -100,6 +102,9 @@ func InstalledAdditions(ctx context.Context, target, manifest, repo string) ([]s
 }
 
 type UserChangesMetadata struct {
+	Source      string `json:"source_dir,omitempty"`
+	Label       string `json:"label,omitempty"`
+	Full        bool   `json:"full_runtime_copy,omitempty"`
 	PreservedAt string `json:"preserved_at"`
 	FromCommit  string `json:"from_commit"`
 	Modified    int    `json:"modified_count"`
@@ -107,6 +112,10 @@ type UserChangesMetadata struct {
 }
 
 func preserveUserChanges(ctx context.Context, target, dir, commit, modified, added string, keep int) (string, error) {
+	return preserveChanges(ctx, target, dir, commit, modified, added, keep, false)
+}
+
+func preserveChanges(ctx context.Context, target, dir, commit, modified, added string, keep int, legacy bool) (string, error) {
 	if !filepath.IsAbs(target) || !filepath.IsAbs(dir) || keep < 1 {
 		return "", errors.New("expected absolute runtime and backup paths and positive retention")
 	}
@@ -146,6 +155,21 @@ func preserveUserChanges(ctx context.Context, target, dir, commit, modified, add
 	defer dest.Close()
 	now := time.Now()
 	meta := UserChangesMetadata{PreservedAt: now.Format(time.RFC3339), FromCommit: commit}
+	if legacy {
+		meta.Source, meta.Label, meta.Full = target, "legacy-runtime", true
+		copy := exec.CommandContext(ctx, "rsync", "-a", "--exclude=.git/", "--exclude=.ii-manifest", "--exclude=.inir-manifest", "--", realTarget+"/", filepath.Join(stage, meta.Label)+"/")
+		if err := copy.Run(); err != nil {
+			return "", err
+		}
+		if err := fs.WalkDir(dest.FS(), meta.Label, func(_ string, d fs.DirEntry, e error) error {
+			if e == nil && d.Type().IsRegular() {
+				meta.Modified++
+			}
+			return e
+		}); err != nil {
+			return "", err
+		}
+	}
 	seen := map[string]bool{}
 	for i, paths := range []string{modified, added} {
 		for _, p := range strings.Split(paths, "\n") {
@@ -363,4 +387,48 @@ func UserChangesCommand(ctx context.Context, args []string, output, stderr io.Wr
 		return 1
 	}
 	return 0
+}
+
+func compareLegacy(ctx context.Context, target, repo string, out io.Writer) error {
+	tree, err := Open(repo)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := tree.scan(ctx, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !codeFile(e.name) || !e.info.Mode().IsRegular() {
+			continue
+		}
+		st, err := root.Lstat(e.name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() {
+			continue
+		}
+		a, err := digestFile(tree.root, e.name, e.info, sha256.New())
+		if err != nil {
+			return err
+		}
+		b, err := digestFile(root, e.name, st, sha256.New())
+		if err != nil {
+			return err
+		}
+		if a != b {
+			fmt.Fprintln(out, e.name)
+		}
+	}
+	return tree.verify(ctx, entries, nil)
 }

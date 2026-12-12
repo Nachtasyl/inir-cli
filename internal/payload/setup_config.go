@@ -27,6 +27,16 @@ func SetupConfigCommand(ctx context.Context, args []string, out, stderr io.Write
 	defer cancel()
 	var err error
 	switch {
+	case len(args) == 3 && args[0] == "compare":
+		err = compareLegacy(ctx, args[1], args[2], out)
+	case len(args) == 3 && args[0] == "legacy-runtime":
+		var backup string
+		backup, err = preserveChanges(ctx, args[1], args[2], "", "", "", 5, true)
+		if err == nil {
+			fmt.Fprintln(out, backup)
+		}
+	case len(args) == 2 && args[0] == "bindings":
+		err = patchNiri(args[1], false, false, true, false, []string{"70-binds.kdl"})
 	case len(args) == 5 && args[0] == "prepare":
 		err = prepareUserState(ctx, args[1], args[2], args[3], args[4], stderr)
 	case len(args) == 8 && args[0] == "niri":
@@ -420,7 +430,12 @@ func (t *Tree) setupNiri(ctx context.Context, dir, ledger string, fresh, kde, la
 			return err
 		}
 	}
-	for _, part := range []string{"40-environment.kdl", "50-startup.kdl", "70-binds.kdl"} {
+	return patchNiri(dir, fresh, kde, launcher, cachy, []string{"40-environment.kdl", "50-startup.kdl", "70-binds.kdl"})
+}
+
+func patchNiri(dir string, fresh, kde, launcher, cachy bool, parts []string) error {
+	main := filepath.Join(dir, "config.kdl")
+	for _, part := range parts {
 		path := filepath.Join(dir, "config.d", part)
 		if _, err := os.Stat(path); os.IsNotExist(err) {
 			path = main
