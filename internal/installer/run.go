@@ -258,3 +258,63 @@ func stateHome() string {
 	}
 	return filepath.Join(os.Getenv("HOME"), ".local", "state")
 }
+
+func SetupStagesCommand(args []string, out, stderr io.Writer) int {
+	switch {
+	case len(args) == 1 && args[0] == "--probe":
+		fmt.Fprintln(out, "setup-stages-v1")
+	case len(args) == 2 && args[0] == "status":
+		if err := writeUpdateStatus(args[1]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	case len(args) == 7 && args[0] == "install":
+		packaged, repair := args[1] == "true", args[2] == "true"
+		for _, stage := range InstallStages() {
+			switch stage.Key {
+			case "conflicts":
+				continue
+			case "deps":
+				if packaged || args[3] == "true" {
+					continue
+				}
+			case "system":
+				if args[4] == "true" {
+					continue
+				}
+			case "files":
+				if args[5] == "true" {
+					continue
+				}
+			case "finish":
+				if repair {
+					continue
+				}
+			}
+			fmt.Fprintln(out, stage.Key)
+		}
+		if args[6] == "void" && !packaged && !repair && args[4] != "true" {
+			fmt.Fprintln(out, "void-login")
+		}
+	case len(args) == 8 && args[0] == "update":
+		switch {
+		case args[1] == "true":
+			fmt.Fprintln(out, "package")
+		case args[2] == "package-manager":
+			fmt.Fprintln(out, "managed")
+		case args[3] == "1":
+			fmt.Fprintln(out, "pulled")
+		case args[3] == "local":
+			fmt.Fprintln(out, "local")
+		case args[4] == "0.0.0" && args[5] == "true":
+			fmt.Fprintln(out, "untracked")
+		case args[6] != "" && args[6] == args[7]:
+			fmt.Fprintln(out, "current")
+		default:
+			fmt.Fprintln(out, "sync")
+		}
+	default:
+		return 2
+	}
+	return 0
+}

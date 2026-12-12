@@ -325,3 +325,24 @@ esac
 		t.Fatal("accepted unrelated service")
 	}
 }
+
+func TestSetupStages(t *testing.T) {
+	for input, want := range map[string]string{
+		"install false false false false false void":    "deps system files finish void-login",
+		"install true false false false false void":     "system files finish",
+		"install false false true true false void":      "files finish",
+		"install false true false true true void":       "deps",
+		"update true package-manager local 1 true a a":  "package",
+		"update false package-manager local 1 true a a": "managed",
+		"update false repo 1 1 true a a":                "pulled",
+		"update false repo local 1 false a a":           "local",
+		"update false repo none 0.0.0 true a a":         "untracked",
+		"update false repo none 1 false a a":            "current",
+		"update false repo none 1 false a b":            "sync",
+	} {
+		var out strings.Builder
+		if code := SetupStagesCommand(strings.Fields(input), &out, os.Stderr); code != 0 || strings.Join(strings.Fields(out.String()), " ") != want {
+			t.Errorf("%s: %d %q", input, code, out.String())
+		}
+	}
+}

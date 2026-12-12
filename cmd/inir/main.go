@@ -393,6 +393,9 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "setup-stages" {
+				os.Exit(installer.SetupStagesCommand(args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "setup-root" {
 				if len(args) != 3 {
 					os.Exit(2)
