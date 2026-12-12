@@ -93,3 +93,40 @@ func TestInstallFilesFailureDoesNotRecord(t *testing.T) {
 		t.Fatal("failed installation was recorded")
 	}
 }
+
+func TestInstallDir(t *testing.T) {
+	tree, root := fixture(t)
+	dst := filepath.Join(t.TempDir(), "config with spaces")
+	ledger := filepath.Join(t.TempDir(), "list")
+	put(t, dst, "obsolete", "old")
+	put(t, root, "scripts/config.toml", "defaults")
+	if err := os.Symlink("/nix/store/missing", filepath.Join(dst, "managed")); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error {
+		return tree.installDir(t.Context(), filepath.Join(root, "scripts"), dst, ledger, []string{"--delete", "--exclude=/config.toml"}, io.Discard)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"obsolete", "source-only.sh", "config.toml"} {
+		if _, err := os.Stat(filepath.Join(dst, name)); !os.IsNotExist(err) {
+			t.Fatal(name)
+		}
+	}
+	if _, err := os.Readlink(filepath.Join(dst, "managed")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(ledger); err != nil || string(b) != filepath.Join(dst, "run.sh")+"\n" {
+		t.Fatalf("%s %v", b, err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(root, "scripts", "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if run() == nil {
+		t.Fatal("escaping source link accepted")
+	}
+}

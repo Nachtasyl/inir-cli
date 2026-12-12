@@ -172,3 +172,111 @@ func InstallFilesCommand(ctx context.Context, args []string, out, stderr io.Writ
 	}
 	return 0
 }
+
+func InstallDirCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		fmt.Fprintln(out, "install-dir-v1")
+		return 0
+	}
+	if len(args) < 4 {
+		return 2
+	}
+	for _, arg := range args[4:] {
+		if arg != "--delete" && arg != "--exclude=/templates.json" && arg != "--exclude=/config.toml" {
+			return 2
+		}
+	}
+	tree, err := Open(args[0])
+	if err == nil {
+		defer tree.Close()
+		err = tree.installDir(ctx, args[1], args[2], args[3], args[4:], stderr)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "install-dir:", err)
+		return 1
+	}
+	return 0
+}
+
+func (t *Tree) installDir(ctx context.Context, source, target, ledger string, options []string, stderr io.Writer) error {
+	src, err := filepath.Abs(source)
+	if err != nil {
+		return err
+	}
+	src, err = filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(t.name, src)
+	if err != nil || !relative(rel) {
+		return fmt.Errorf("invalid install source: %s", source)
+	}
+	if target == "" || strings.ContainsAny(target, "\r\n") {
+		return fmt.Errorf("invalid install destination")
+	}
+	dest, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	real, err := resolveMissing(dest)
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(real, "/nix/store/") {
+		return nil
+	}
+	if real == "/" || beneath(real, t.name) || beneath(t.name, real) {
+		return fmt.Errorf("install destination overlaps checkout: %s", target)
+	}
+	top, _, _ := strings.Cut(rel, "/")
+	if !slices.Contains(t.dirs, top) || t.rules.excludes(rel, false) {
+		return fmt.Errorf("unshipped install source: %s", source)
+	}
+	subtree := *t
+	subtree.dirs = []string{top}
+	entries, err := subtree.scan(ctx, nil)
+	if err != nil {
+		return err
+	}
+	args, err := t.syncArgs(real, false)
+	if err != nil {
+		return err
+	}
+	filters, err := t.Filters(rel)
+	if err != nil {
+		return err
+	}
+	args = append(args, filters...)
+	args = append(args, options...)
+	args = append(args, "--out-format=%i %n", "--", src+"/", real+"/")
+	if err = subtree.verify(ctx, entries, nil); err != nil {
+		return err
+	}
+	if err = os.MkdirAll(real, 0755); err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(ledger), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(ledger, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	cmd := exec.CommandContext(ctx, "rsync", args...)
+	cmd.Stderr = stderr
+	b, runErr := cmd.Output()
+	for _, line := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(line, ">") {
+			continue
+		}
+		_, name, ok := strings.Cut(line, " ")
+		if !ok || !filepath.IsLocal(name) {
+			return fmt.Errorf("invalid rsync result: %s", line)
+		}
+		if _, err = fmt.Fprintln(f, filepath.Join(dest, name)); err != nil {
+			return err
+		}
+	}
+	return runErr
+}
