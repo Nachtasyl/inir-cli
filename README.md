@@ -2,7 +2,7 @@
 
 The `inir` command for the [iNiR](https://github.com/snowarch/iNiR) shell, as one Go binary.
 
-It is the front door: what it knows it does itself, and every other command goes to the shell's `scripts/inir`.
+Every command runs here; the shell's `scripts/inir` only finds this binary and starts it.
 
 - **A menu that finds things**: `inir` alone lists everything it can do; type what you want in your own words
   ("wallpaper", "undo", "test the beta") and Enter runs it. `inir find WORDS` starts there, and prints the matches
@@ -13,8 +13,8 @@ It is the front door: what it knows it does itself, and every other command goes
   faster than through the bash launcher (35 ms against 88 ms for `inir colorMode get`,
   2026-11-14, Ryzen 7 5700G).
 - **The shell's windows**: `inir settings-window [--toggle]`, `inir welcome` and `inir kill-dialog` start
-  on the running shell's own runtime and environment, with no bash in between (a toggle closes Settings in
-  160 ms, 270 ms through the launcher); with no shell running the launcher starts them.
+  on the running shell's own runtime and environment (a toggle closes Settings in 160 ms); with no shell
+  running they open on their own.
 - **Tab completion** for bash, zsh and fish (`inir completions install`). The scripts are
   small: on every Tab they ask `inir __complete`, which knows the launcher's commands and
   flags (`internal/cli`) and reads the installed shell's IPC surface, so they follow the
@@ -72,8 +72,7 @@ the families, themes and widgets you install, served at [inir.space/hub](https:/
 
 iNiR requires the binary: setup fails without it, and the shell runs it directly (`Directories.inir`).
 `scripts/inir` looks for it at `$INIR_CLI`, `~/.local/share/inir/cli/inir`, `/usr/local/lib/inir/inir` and
-`/usr/lib/inir/inir` and execs it; the binary execs the shell's launcher back (`INIR_BASH_LAUNCHER`) for what is
-not ported yet. `inir ipc TARGET FUNCTION ARGS` is an IPC call that no command name shadows. The shell repo's
+`/usr/lib/inir/inir` and execs it, naming itself in `INIR_BASH_LAUNCHER`. `inir ipc TARGET FUNCTION ARGS` is an IPC call that no command name shadows. The shell repo's
 `docs/adr/0006-cli-binary-behind-the-bash-launcher.md` and `docs/adr/0007-the-inir-binary-is-required.md` have
 the design.
 
@@ -85,9 +84,7 @@ comment above each IPC handler.
 ```sh
 go build ./cmd/inir
 go test ./...
-test/parity.sh <iNiR checkout> ./inir                # same output as the bash launcher, three ways
 test/shells.py ./inir <iNiR checkout>                # Tab in real bash, zsh and fish
-INIR_SHELL_REPO=<checkout> go test ./internal/cli    # command table matches scripts/inir
 ```
 
 ## License

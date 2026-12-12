@@ -29,7 +29,8 @@ func runService(args []string) (int, bool) {
 		}
 	case "status", "logs":
 	default:
-		return 0, false
+		fmt.Fprintln(os.Stderr, "Usage: inir service install|enable|disable|start|stop|restart|status|logs|uninstall")
+		return 2, true
 	}
 	e := doctor.NewEnv()
 	sd := session.NewSystemd(e.RuntimeHome)

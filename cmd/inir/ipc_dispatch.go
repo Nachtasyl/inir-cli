@@ -115,16 +115,7 @@ func dispatchIPC(config string, args []string, raw bool) (int, bool) {
 		return 2, true
 	}
 	if len(args) >= 2 && args[0] == "lock" && args[1] == "prepareSleep" {
-		// N4 owns the secure sleep-lock adapter. Keep its existing launcher
-		// route until that native owner is integrated; never use a raw call.
-		if raw {
-			argv := []string{"lock"}
-			if config != "" {
-				argv = append(argv, "-c", config)
-			}
-			delegate(append(argv, args[1:]...))
-		}
-		return 0, false
+		return runPrepareSleep(config), true
 	}
 	dir, pid, live := windowShell(config)
 	if !live {

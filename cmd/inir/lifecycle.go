@@ -164,7 +164,8 @@ func serviceWanted(props map[string]string) bool {
 func runLifecycle(action string, args []string) (int, bool) {
 	o, ok := parseLifecycle(action, args)
 	if !ok {
-		return 0, false
+		fmt.Fprintf(os.Stderr, "inir %s: unexpected arguments: %s\nUsage: inir help %s\n", action, strings.Join(args, " "), action)
+		return 1, true
 	}
 	return runLifecycleOptions(action, o)
 }

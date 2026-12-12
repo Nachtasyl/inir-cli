@@ -1,6 +1,5 @@
-// Command inir is the iNiR command line. IPC calls to a running shell are made
-// here directly; everything else is handed to the shell's bash launcher
-// (scripts/inir) until it moves into this binary.
+// Command inir is the iNiR command line. The shell's scripts/inir only finds
+// and execs it.
 package main
 
 import (
@@ -592,7 +591,8 @@ func main() {
 	if code, handled := callIPC(args); handled {
 		os.Exit(code)
 	}
-	delegate(args)
+	fmt.Fprintf(os.Stderr, "inir: cannot run '%s'\nRun 'inir help' for all commands.\n", strings.Join(args, " "))
+	os.Exit(1)
 }
 
 // callIPC handles the shell's target namespace, after public commands have
@@ -611,7 +611,7 @@ func callIPC(args []string) (int, bool) {
 }
 
 // callTarget makes `TARGET FUNCTION ARGS` an IPC call on the running shell when the shell
-// declares both; anything else goes to the launcher.
+// declares both.
 func callTarget(args []string) (int, bool) {
 	return dispatchIPC("", args, false)
 }
@@ -896,26 +896,6 @@ func runSetup(args []string, config string) {
 	}
 	fmt.Fprintln(os.Stderr, "inir setup:", err)
 	os.Exit(1)
-}
-
-// delegate replaces this process with the shell's bash launcher.
-func delegate(args []string) {
-	launcher, err := bashLauncher()
-	if err != nil {
-		ui.Log("inir").Error(err)
-		os.Exit(1)
-	}
-	argv := append([]string{launcher}, args...)
-	if err := syscall.Exec(launcher, argv, delegatedEnv()); err != nil {
-		ui.Log("inir").Error(err)
-		os.Exit(1)
-	}
-}
-
-// delegatedEnv tells scripts/inir (and setup) that the binary already had its
-// turn, so they do not hand the command back.
-func delegatedEnv() []string {
-	return append(os.Environ(), "INIR_CLI_DELEGATED=1")
 }
 
 // bashLauncher is the scripts/inir that execed this binary (INIR_BASH_LAUNCHER),

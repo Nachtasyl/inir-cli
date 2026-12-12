@@ -57,9 +57,9 @@ In a hub repo:
 Exit codes: 0 ok, 1 error, 2 usage, 3 a local item of that name exists that the hub did not install,
 4 needs a newer iNiR, 5 network, 6 package failed its checksum, 7 unknown id, 8 pulled from the hub, 9 permission review required.`
 
-// runHub is `inir hub`. Open routes through the running shell; refresh, changed and
-// the remaining Hub IPC verbs fall back to the launcher.
+// runHub is `inir hub`. Open and the verbs of the shell's own hub target (refresh, changed...) are IPC calls.
 func runHub(args []string) (int, bool) {
+	words := args
 	asJSON := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--json" })
 	verb, rest := "", []string{}
@@ -126,9 +126,10 @@ func runHub(args []string) (int, bool) {
 		if len(rest) == 1 {
 			return callTarget([]string{"settingsNav", "openHubItem", rest[0]})
 		}
-		return 0, false
+		fmt.Fprintln(os.Stderr, "Usage: inir hub open [ID]")
+		return 2, true
 	default:
-		return 0, false
+		return callTarget(append([]string{"hub"}, words...))
 	}
 	code, err := hubClient(verb, rest, asJSON)
 	if err != nil {

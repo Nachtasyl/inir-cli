@@ -1,5 +1,5 @@
 // Package cli describes the commands of the iNiR launcher that are not IPC
-// calls: their words, flags and subcommands, as scripts/inir parses them.
+// calls: their words, flags and subcommands.
 package cli
 
 // Flag is an option of a command. Value names what the flag takes, if anything;
@@ -64,8 +64,8 @@ var installFlags = []Flag{
 	help,
 }
 
-// Commands is every word scripts/inir's dispatch takes before it treats a word
-// as an IPC target, in the order `inir help` lists them.
+// Commands is every word the dispatch takes before it treats a word as an IPC
+// target, in the order `inir help` lists them.
 var Commands = []Command{
 	{Name: "run", Desc: "Run the shell; inir run -- CMD runs CMD with a live notification", Flags: withConfig(
 		Flag{Name: "--daemon", Desc: "In the background"},
@@ -212,8 +212,7 @@ var Commands = []Command{
 	{Name: "kill-dialog", Desc: "The dialog that offers to stop conflicting programs", Hidden: true},
 }
 
-// BinaryCommands are words only the inir binary answers; scripts/inir does
-// not dispatch them, so they stay out of Commands.
+// BinaryCommands are about the binary itself or the machine, not the shell.
 var BinaryCommands = []Command{
 	{Name: "cli", Desc: "The inir binary itself", Subs: []Sub{
 		{Name: "version", Desc: "Version of the binary (not of the shell)"}}},

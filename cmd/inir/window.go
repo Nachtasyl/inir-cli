@@ -35,7 +35,6 @@ var serviceEnv = []string{"NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM", "M
 // own runtime and environment: the launcher set that environment up when it started the shell (GPU policy, Qt
 // paths, allocator, logging rules), so the window gets it with no work here. A window starts alone at most once at
 // a time, with a session-local lock and launch reservation that survives exec.
-// Unsupported flags and windows without a running shell retain the bootstrap fallback.
 func runWindow(word string, args []string) (int, bool) {
 	entry := windows[word]
 	toggle, config := false, ""
@@ -47,20 +46,14 @@ func runWindow(word string, args []string) (int, bool) {
 			config = args[i+1]
 			i++
 		default:
-			return 0, false
+			fmt.Fprintf(os.Stderr, "inir %s: unexpected argument: %s\n", word, a)
+			return 1, true
 		}
 	}
-	dir, pid, ok := windowShell(config)
-	if !ok {
-		return 0, false
-	}
-	exe, ok := shell.Exe(fmt.Sprint(pid))
-	if !ok {
-		return 0, false
-	}
-	env, err := shell.Environ(pid)
+	dir, pid, exe, env, err := windowOwner(config)
 	if err != nil {
-		return 0, false
+		fmt.Fprintf(os.Stderr, "inir %s: %v\n", word, err)
+		return 1, true
 	}
 	qml := filepath.Join(dir, entry)
 	if _, err := os.Stat(qml); err != nil {
@@ -74,7 +67,7 @@ func runWindow(word string, args []string) (int, bool) {
 	if run == "" {
 		run = fmt.Sprintf("/run/user/%d", os.Getuid())
 	}
-	if display == "" || !slices.Contains(shell.DisplayInstances(filepath.Join(dir, "shell.qml"), display), pid) {
+	if display == "" || (pid != 0 && !slices.Contains(shell.DisplayInstances(filepath.Join(dir, "shell.qml"), display), pid)) {
 		fmt.Fprintln(os.Stderr, "Cannot verify the owning shell instance")
 		return 1, true
 	}
@@ -222,6 +215,43 @@ func reserveWindow(lock *os.File, pid int) error {
 	}
 	_, err = fmt.Fprintf(lock, "%d %s\n", pid, start)
 	return err
+}
+
+// windowOwner is the running shell a window borrows its runtime and environment from. With none (pid 0) the window
+// gets what a starting shell would: Settings and the welcome open on their own.
+func windowOwner(config string) (dir string, pid int, exe string, env []string, err error) {
+	if dir, pid, ok := windowShell(config); ok {
+		if exe, ok := shell.Exe(fmt.Sprint(pid)); ok {
+			if env, err := shell.Environ(pid); err == nil {
+				return dir, pid, exe, env, nil
+			}
+		}
+	}
+	if dir, err = launcherDir(config); err != nil {
+		return
+	}
+	e := session.NewEnv(os.Environ())
+	run := e.Get("XDG_RUNTIME_DIR")
+	if run == "" {
+		run = fmt.Sprintf("/run/user/%d", os.Getuid())
+	}
+	sd := session.NewSystemd(run)
+	e = session.Resolve(e, sd)
+	display := session.ShellDisplay(e)
+	if display == "" {
+		return dir, 0, "", nil, errors.New("no Wayland session")
+	}
+	e["WAYLAND_DISPLAY"] = display
+	data := e.Get("XDG_DATA_HOME")
+	if data == "" {
+		data = filepath.Join(e.Get("HOME"), ".local", "share")
+	}
+	exe = shell.LaunchRuntime(data, func(name string) string { p, _ := exec.LookPath(name); return p })
+	if exe == "" {
+		return dir, 0, "", nil, errors.New("qs not found; run: inir doctor")
+	}
+	err = prepareLaunch(e, exe, dir, run, e.Get("INIR_BASH_LAUNCHER"), sd)
+	return dir, 0, exe, e.List(), err
 }
 
 func windowLock(run, path, display string) (*os.File, error) {
