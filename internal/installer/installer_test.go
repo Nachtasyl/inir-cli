@@ -303,3 +303,25 @@ func TestCompositorPickReachesSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallConflicts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "pacman"), []byte(`#!/bin/sh
+case "$2" in
+waybar) echo "Name            : waybar-git" ;;
+noctalia-shell|dunst) exit 0 ;;
+*) exit 1 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if rc := ConflictCommand(t.Context(), nil, &out); rc != 0 || out.String() != "manager\tpacman\nshell\tnoctalia-shell\nconflict\twaybar-git (provides waybar, Status Bar)\n" {
+		t.Fatalf("rc=%d, %q", rc, out.String())
+	}
+	if ConflictCommand(t.Context(), []string{"disable", "unrelated.service"}, &out) != 2 {
+		t.Fatal("accepted unrelated service")
+	}
+}

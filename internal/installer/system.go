@@ -5,12 +5,17 @@ package installer
 
 import (
 	"bufio"
+	"context"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/snowarch/inir-cli/internal/doctor"
+	"github.com/snowarch/inir-cli/internal/session"
 )
 
 // System is what the wizard knows about the machine before asking anything.
@@ -113,4 +118,102 @@ func osRelease() map[string]string {
 func pacmanInstalled(names ...string) []string {
 	out, _ := exec.Command("pacman", append([]string{"-Qq"}, names...)...).Output()
 	return strings.Fields(string(out))
+}
+
+var desktopConflicts = []struct{ name, role string }{
+	{"mako", "Notification Daemon"}, {"swaync", "Notification Daemon"},
+	{"waybar", "Status Bar"}, {"ironbar", "Status Bar"},
+	{"eww", "Widget System"}, {"ags", "Shell System"},
+	{"hyprpaper", "Wallpaper Daemon"}, {"swww", "Wallpaper Daemon"},
+	{"mpvpaper", "Wallpaper Daemon"}, {"wpaperd", "Wallpaper Daemon"},
+}
+
+func conflictPackage(ctx context.Context, manager, pkg string) string {
+	var cmd *exec.Cmd
+	switch manager {
+	case "pacman":
+		cmd = exec.CommandContext(ctx, "pacman", "-Qi", pkg)
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+	case "xbps":
+		cmd = exec.CommandContext(ctx, "xbps-query", "-p", "pkgver", pkg)
+	case "rpm":
+		cmd = exec.CommandContext(ctx, "rpm", "-q", pkg)
+	case "dpkg":
+		cmd = exec.CommandContext(ctx, "dpkg", "-s", pkg)
+	default:
+		if _, err := exec.LookPath(pkg); err == nil {
+			return pkg
+		}
+		return ""
+	}
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	if manager == "pacman" {
+		for _, line := range strings.Split(string(output), "\n") {
+			key, name, ok := strings.Cut(line, ":")
+			if ok && strings.TrimSpace(key) == "Name" && strings.TrimSpace(name) != "" {
+				return strings.TrimSpace(name)
+			}
+		}
+	}
+	if manager == "dpkg" && !strings.Contains(string(output), "Status: install ok installed") && !strings.Contains(string(output), "Status: hold ok installed") {
+		return ""
+	}
+	return pkg
+}
+
+func ConflictCommand(ctx context.Context, args []string, out io.Writer) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		fmt.Fprintln(out, "install-conflicts-v1")
+		return 0
+	}
+	sd := session.NewSystemd(os.Getenv("XDG_RUNTIME_DIR"))
+	if len(args) == 2 && args[0] == "disable" {
+		for _, item := range desktopConflicts {
+			if unit := item.name + ".service"; unit == args[1] {
+				if sd.Control(90*time.Second, "disable", "--now", unit) != nil {
+					return 1
+				}
+				return 0
+			}
+		}
+		return 2
+	}
+	if len(args) != 0 {
+		return 2
+	}
+	manager := ""
+	for _, tool := range []string{"pacman", "xbps-query", "rpm", "dpkg"} {
+		if _, err := exec.LookPath(tool); err == nil {
+			manager = strings.TrimSuffix(tool, "-query")
+			break
+		}
+	}
+	fmt.Fprintln(out, "manager\t"+manager)
+	for _, pkg := range otherShells {
+		if conflictPackage(ctx, manager, pkg) != "" {
+			fmt.Fprintln(out, "shell\t"+pkg)
+		}
+	}
+	for _, item := range desktopConflicts {
+		real := conflictPackage(ctx, manager, item.name)
+		if real == "" {
+			continue
+		}
+		role := item.role
+		if real != item.name {
+			role = "provides " + item.name + ", " + role
+		}
+		fmt.Fprintf(out, "conflict\t%s (%s)\n", real, role)
+		unit := item.name + ".service"
+		if sd.Usable() && (sd.Control(5*time.Second, "is-active", unit) == nil || sd.Control(5*time.Second, "is-enabled", unit) == nil) {
+			fmt.Fprintln(out, "service\t"+unit)
+		}
+	}
+	if ctx.Err() != nil {
+		return 1
+	}
+	return 0
 }
