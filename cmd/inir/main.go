@@ -385,6 +385,13 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "uninstall-cleanup" {
+				if len(args) == 3 && args[2] == "--probe" {
+					fmt.Println("uninstall-cleanup-v1")
+					return
+				}
+				os.Exit(installer.UninstallFilesCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "uninstall-files" {
 				os.Exit(installer.UninstallFilesCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}

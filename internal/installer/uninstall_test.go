@@ -158,3 +158,45 @@ func TestUninstallBackupFailureDoesNotPublishPartialBackup(t *testing.T) {
 		t.Fatalf("unsafe root accepted: %d", rc)
 	}
 }
+
+func TestUninstallCleanup(t *testing.T) {
+	p := uninstallFixture(t)
+	p.data = filepath.Join(p.home, "data $HOME space")
+	owned := []string{filepath.Join(p.config, "quickshell/inir/shell.qml"), filepath.Join(p.bin, "inir"), filepath.Join(p.data, "inir/cli/inir"), filepath.Join(p.data, "icons/overlay/.inir-polarity")}
+	kept := []string{filepath.Join(p.config, "quickshell/other/shell.qml"), filepath.Join(p.data, "dbus-1/services/org.freedesktop.FileManager1.service"), filepath.Join(p.data, "icons/theme/index.theme"), filepath.Join(p.data, "icons/theme/.inir-polarity"), filepath.Join(p.home, ".local/bin/inir-files")}
+	shared := []string{filepath.Join(p.state, "quickshell/themes"), filepath.Join(p.data, "color-schemes/Darkly.colors"), filepath.Join(p.config, "gtk-3.0/gtk.css")}
+	for _, group := range [][]string{owned, kept, shared} {
+		for _, path := range group {
+			uninstallWrite(t, path, "Exec=other")
+		}
+	}
+	for range 2 {
+		if err := p.removeExclusive(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range owned {
+		uninstallAbsent(t, path)
+	}
+	for _, path := range shared {
+		uninstallRead(t, path, "Exec=other")
+		if err := p.removeShared(path); err != nil {
+			t.Fatal(err)
+		}
+		uninstallAbsent(t, path)
+	}
+	for _, path := range kept {
+		if p.removeShared(path) == nil {
+			t.Fatal(path)
+		}
+		uninstallRead(t, path, "Exec=other")
+	}
+	if err := os.Symlink("gtk-3.0", filepath.Join(p.config, "gtk-4.0")); err != nil {
+		t.Fatal(err)
+	}
+	uninstallWrite(t, shared[2], "personal")
+	if p.removeShared(filepath.Join(p.config, "gtk-4.0/gtk.css")) == nil {
+		t.Fatal("followed linked parent")
+	}
+	uninstallRead(t, shared[2], "personal")
+}

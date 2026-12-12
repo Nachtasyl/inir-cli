@@ -409,21 +409,202 @@ func removeShellIntegration(p uninstallPaths, out io.Writer) error {
 	return nil
 }
 
-// The setup adapter still owns confirmation, service shutdown and final
-// removal. Run restoration before deleting the installed CLI itself.
+func stopUninstallServices(ctx context.Context, p uninstallPaths) error {
+	for _, name := range []string{"inir", "inir-xembedsniproxy", "inir-super-overview", "ydotool"} {
+		dir := filepath.Join(p.config, "service", name)
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		if name == "ydotool" {
+			run, err := os.ReadFile(filepath.Join(dir, "run"))
+			if err != nil || !bytes.Contains(append([]byte{'\n'}, run...), []byte("\n# Managed by iNiR.")) {
+				continue
+			}
+		}
+		if _, err := exec.LookPath("sv"); err == nil {
+			if err := exec.CommandContext(ctx, "sv", "down", dir).Run(); err != nil {
+				return fmt.Errorf("stop %s: %w", dir, err)
+			}
+		}
+	}
+	sd := session.NewSystemd(os.Getenv("XDG_RUNTIME_DIR"))
+	if sd.Usable() {
+		if _, err := sd.DisableService(filepath.Join(p.config, "systemd/user")); err != nil {
+			return err
+		}
+		const overview = "inir-super-overview.service"
+		if sd.Control(5*time.Second, "is-active", overview) == nil {
+			if err := sd.Control(90*time.Second, "disable", "--now", overview); err != nil {
+				return err
+			}
+		}
+		_ = sd.Control(5*time.Second, "reset-failed", "inir.service", overview)
+	}
+	_ = exec.CommandContext(ctx, "qs", "-p", filepath.Join(p.config, "quickshell/inir"), "kill").Run()
+	return ctx.Err()
+}
+
+func removeUninstallPath(base, rel string, tree bool) error {
+	root, err := os.OpenRoot(base)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for parent := filepath.Dir(rel); parent != "."; parent = filepath.Dir(parent) {
+		info, err := root.Lstat(parent)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("unsafe uninstall parent: %s", filepath.Join(base, parent))
+		}
+	}
+	if tree {
+		return root.RemoveAll(rel)
+	}
+	if info, err := uninstallFile(root, rel); err != nil || info == nil {
+		return err
+	}
+	return root.Remove(rel)
+}
+
+func (p uninstallPaths) removeShared(path string) error {
+	for _, item := range p.backupItems() {
+		if item.source != path {
+			continue
+		}
+		switch filepath.Dir(item.dest) {
+		case "shared-state/quickshell":
+			return removeUninstallPath(p.state, filepath.Join("quickshell", filepath.Base(path)), true)
+		case "owned/data/color-schemes":
+			return removeUninstallPath(p.data, strings.TrimPrefix(item.dest, "owned/data/"), false)
+		}
+		if strings.HasPrefix(item.dest, "shared-configs/") {
+			rel := strings.TrimPrefix(item.dest, "shared-configs/")
+			switch rel {
+			case "matugen", "fuzzel", "Kvantum":
+				return removeUninstallPath(p.config, rel, true)
+			case "niri/config.kdl", "kdeglobals", "dolphinrc", "gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "fontconfig/conf.d/90-inir-shell.conf", "fontconfig/conf.d/60-inir-void-font-aliases.conf":
+				return removeUninstallPath(p.config, rel, false)
+			}
+		}
+	}
+	return fmt.Errorf("unknown shared path: %s", path)
+}
+
+func (p uninstallPaths) removeExclusive() error {
+	profile, err := filepath.Rel(p.config, p.profile)
+	if err != nil || (profile != "inir" && profile != "illogical-impulse") {
+		return fmt.Errorf("preserving unexpected profile %s", p.profile)
+	}
+	for _, item := range p.backupItems() {
+		var base, rel string
+		switch {
+		case strings.HasPrefix(item.dest, "owned/config/"):
+			base, rel = p.config, strings.TrimPrefix(item.dest, "owned/config/")
+			if rel == "systemd/user/inir.service.d" {
+				continue
+			}
+		case strings.HasPrefix(item.dest, "owned/data/"):
+			base, rel = p.data, strings.TrimPrefix(item.dest, "owned/data/")
+			if strings.HasPrefix(rel, "color-schemes/") {
+				continue
+			}
+			if strings.HasPrefix(rel, "dbus-1/") {
+				content, err := os.ReadFile(item.source)
+				if err != nil {
+					continue
+				}
+				owned := false
+				for _, line := range strings.Split(string(content), "\n") {
+					if strings.HasPrefix(line, "Exec=") && strings.Contains(line, "inir-files") {
+						owned = true
+					}
+				}
+				if !owned {
+					continue
+				}
+			}
+		case strings.HasPrefix(item.dest, "owned/legacy-bin/"):
+			base, rel = p.home, filepath.Join(".local/bin", filepath.Base(item.source))
+			if filepath.Base(rel) == "inir-files" {
+				link, err := os.Readlink(item.source)
+				if err != nil || !strings.HasSuffix(link, "/files/current/bin/inir-files") {
+					continue
+				}
+			}
+		default:
+			continue
+		}
+		if err := removeUninstallPath(base, rel, strings.HasPrefix(rel, "service/")); err != nil {
+			return err
+		}
+	}
+	icons := filepath.Join(p.data, "icons")
+	entries, err := os.ReadDir(icons)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(icons, entry.Name())
+		marker, err := os.Lstat(filepath.Join(dir, ".inir-polarity"))
+		if err != nil || !marker.Mode().IsRegular() {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "index.theme")); os.IsNotExist(err) {
+			if err := removeUninstallPath(p.data, filepath.Join("icons", entry.Name()), true); err != nil {
+				return err
+			}
+		}
+	}
+	for _, item := range []struct{ base, rel string }{
+		{p.config, "quickshell/inir"}, {p.config, profile}, {p.state, "quickshell/user"},
+		{p.cache, "quickshell/inir"}, {p.bin, "inir"}, {p.data, "inir"},
+	} {
+		if err := removeUninstallPath(item.base, item.rel, item.base != p.bin || item.rel != "inir"); err != nil {
+			return err
+		}
+	}
+	legacy := filepath.Join(p.config, "illogical-impulse")
+	if _, err := os.Readlink(legacy); err == nil {
+		if _, err := os.Stat(legacy); os.IsNotExist(err) {
+			return os.Remove(legacy)
+		}
+	}
+	return nil
+}
+
 func UninstallFilesCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "--probe" {
 		fmt.Fprintln(out, "uninstall-files-v1")
 		return 0
 	}
-	if len(args) != 9 {
-		fmt.Fprintln(stderr, "uninstall-files: expected backup|restore|shell-integration HOME CONFIG PROFILE STATE CACHE DATA BIN PREINSTALL")
+	if len(args) != 9 && !(len(args) == 10 && args[0] == "shared") {
+		fmt.Fprintln(stderr, "uninstall-files: expected backup|restore|shell-integration|stop|remove|shared HOME CONFIG PROFILE STATE CACHE DATA BIN PREINSTALL")
 		return 2
 	}
 	p := uninstallPaths{args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]}
 	err := p.validate()
 	if err == nil {
 		switch args[0] {
+		case "stop":
+			err = stopUninstallServices(ctx, p)
+		case "remove":
+			err = p.removeExclusive()
+		case "shared":
+			if len(args) != 10 {
+				return 2
+			}
+			err = p.removeShared(args[9])
 		case "backup":
 			var backup string
 			backup, err = createUninstallBackup(ctx, p, stderr)
