@@ -159,7 +159,9 @@ func main() {
 			if installer.Interactive(args[1:]) {
 				os.Exit(installer.Main(args[1:]))
 			}
-			runSetup(args)
+			runSetup(args, "")
+		case "reinstall", "uninstall":
+			runSetupCommand(args[0], args[1:])
 		case "update":
 			installer.KeepCLI()
 			os.Exit(installer.Update(args[1:]))
@@ -190,9 +192,7 @@ func main() {
 			if len(args) > 1 && args[1] == "rollback" {
 				os.Exit(installer.Rollback(args[2:]))
 			}
-			if len(args) == 1 || (args[1] != "-c" && args[1] != "--config") {
-				runSetup(args[1:])
-			}
+			runSetupCommand("", args[1:])
 		case "settings-window", "waffle-settings-window", "welcome", "kill-dialog":
 			if code, handled := runWindow(args[0], args[1:]); handled {
 				os.Exit(code)
@@ -798,7 +798,22 @@ func shellIPCEnv() []string {
 	return e.List()
 }
 
-func runSetup(args []string) {
+func runSetupCommand(command string, args []string) {
+	config := ""
+	for len(args) > 0 && (args[0] == "-c" || args[0] == "--config") {
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Missing path after", args[0])
+			os.Exit(1)
+		}
+		config, args = args[1], args[2:]
+	}
+	if command != "" {
+		args = append([]string{command}, args...)
+	}
+	runSetup(args, config)
+}
+
+func runSetup(args []string, config string) {
 	dir := ""
 	if launcher, err := bashLauncher(); err == nil {
 		if real, err := filepath.EvalSymlinks(launcher); err == nil {
@@ -811,7 +826,19 @@ func runSetup(args []string) {
 		}
 	}
 	if dir == "" {
-		dir = doctor.NewEnv().SetupDir
+		e := doctor.NewEnv()
+		dir = e.SetupDir
+		if config != "" {
+			dir = e.Checkout("")
+			if dir == "" {
+				var err error
+				dir, err = launcherDir(config)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "inir setup:", err)
+					os.Exit(1)
+				}
+			}
+		}
 	}
 	from, err := os.Getwd()
 	if err == nil {
@@ -820,7 +847,12 @@ func runSetup(args []string) {
 	if err == nil {
 		_ = os.Setenv("INIR_INVOKED_FROM", from)
 		_ = os.Setenv("PWD", dir)
-		err = syscall.Exec("./setup", append([]string{"./setup"}, args...), delegatedEnv())
+		_ = os.Unsetenv("INIR_BASH_LAUNCHER")
+		_ = os.Unsetenv("INIR_CLI_DELEGATED")
+		if len(args) > 0 && args[0] == "install" {
+			_ = os.Setenv("INIR_CLI_DELEGATED", "1")
+		}
+		err = syscall.Exec("./setup", append([]string{"./setup"}, args...), os.Environ())
 	}
 	fmt.Fprintln(os.Stderr, "inir setup:", err)
 	os.Exit(1)
