@@ -171,6 +171,16 @@ func (e *Env) setupDir() string {
 	return filepath.Join(e.ConfigHome, "quickshell", "inir")
 }
 
+func BootstrapRoot(scriptDir string) string {
+	home := os.Getenv("HOME")
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		config = filepath.Join(home, ".config")
+	}
+	e := Env{Home: home, ConfigHome: config}
+	return e.bootstrapRepoRoot(scriptDir)
+}
+
 // bootstrapRepoRoot is setup's resolve_bootstrap_repo_root.
 func (e *Env) bootstrapRepoRoot(scriptDir string) string {
 	if repo := e.Checkout(scriptDir); repo != "" {

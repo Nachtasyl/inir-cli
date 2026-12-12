@@ -159,6 +159,7 @@ func main() {
 			if installer.Interactive(args[1:]) {
 				os.Exit(installer.Main(args[1:]))
 			}
+			runSetup(args)
 		case "update":
 			installer.KeepCLI()
 			os.Exit(installer.Update(args[1:]))
@@ -188,6 +189,9 @@ func main() {
 			}
 			if len(args) > 1 && args[1] == "rollback" {
 				os.Exit(installer.Rollback(args[2:]))
+			}
+			if len(args) == 1 || (args[1] != "-c" && args[1] != "--config") {
+				runSetup(args[1:])
 			}
 		case "settings-window", "waffle-settings-window", "welcome", "kill-dialog":
 			if code, handled := runWindow(args[0], args[1:]); handled {
@@ -385,6 +389,20 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "setup-root" {
+				if len(args) != 3 {
+					os.Exit(2)
+				}
+				if args[2] == "--probe" {
+					fmt.Println("setup-root-v1")
+					return
+				}
+				if !filepath.IsAbs(args[2]) {
+					os.Exit(2)
+				}
+				fmt.Println(doctor.BootstrapRoot(args[2]))
+				return
+			}
 			if len(args) >= 2 && args[1] == "install-conflicts" {
 				os.Exit(installer.ConflictCommand(context.Background(), args[2:], os.Stdout))
 			}
@@ -775,6 +793,34 @@ func shellIPCEnv() []string {
 		e["WAYLAND_DISPLAY"] = display
 	}
 	return e.List()
+}
+
+func runSetup(args []string) {
+	dir := ""
+	if launcher, err := bashLauncher(); err == nil {
+		if real, err := filepath.EvalSymlinks(launcher); err == nil {
+			root := filepath.Dir(filepath.Dir(real))
+			if st, err := os.Stat(filepath.Join(root, "setup")); err == nil && st.Mode().IsRegular() && st.Mode()&0111 != 0 {
+				if shell, err := os.Stat(filepath.Join(root, "shell.qml")); err == nil && shell.Mode().IsRegular() {
+					dir = root
+				}
+			}
+		}
+	}
+	if dir == "" {
+		dir = doctor.NewEnv().SetupDir
+	}
+	from, err := os.Getwd()
+	if err == nil {
+		err = os.Chdir(dir)
+	}
+	if err == nil {
+		_ = os.Setenv("INIR_INVOKED_FROM", from)
+		_ = os.Setenv("PWD", dir)
+		err = syscall.Exec("./setup", append([]string{"./setup"}, args...), delegatedEnv())
+	}
+	fmt.Fprintln(os.Stderr, "inir setup:", err)
+	os.Exit(1)
 }
 
 // delegate replaces this process with the shell's bash launcher.

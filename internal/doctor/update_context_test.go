@@ -137,3 +137,24 @@ func TestVersionPublicationRefusesConcurrentChange(t *testing.T) {
 		t.Fatalf("concurrent record overwritten: %v", err)
 	}
 }
+
+func TestBootstrapRoot(t *testing.T) {
+	home := t.TempDir()
+	config := filepath.Join(home, "user config")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	repo := filepath.Join(home, "stored checkout")
+	payload := filepath.Join(home, "installed copy")
+	write(t, filepath.Join(config, "illogical-impulse", "version.json"), `{"repo_path":"~/stored checkout"}`, 0600)
+	if got := BootstrapRoot(payload); got != payload {
+		t.Fatalf("invalid checkout selected: %q", got)
+	}
+	contextCheckout(t, repo, "3.2.0")
+	if got := BootstrapRoot(payload); got != repo {
+		t.Fatalf("stored checkout ignored: %q", got)
+	}
+	contextCheckout(t, payload, "3.2.1")
+	if got := BootstrapRoot(payload); got != payload {
+		t.Fatalf("explicit checkout overridden: %q", got)
+	}
+}
