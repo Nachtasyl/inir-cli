@@ -336,3 +336,27 @@ func TestIntegrationCommandRCInputAndProbe(t *testing.T) {
 		t.Fatalf("unknown operation: %d", code)
 	}
 }
+
+func TestSetupDesktop(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", root)
+	e := Env{"HOME": root, "PATH": root}
+	asset := filepath.Join(root, "dots/.config/xdg-desktop-portal/niri-portals.conf")
+	if err := os.MkdirAll(filepath.Dir(asset), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(asset, []byte("portal"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := SetupDesktop(t.Context(), e, root, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		for rel, want := range map[string]string{"Kvantum/kvantum.kvconfig": "[General]\ntheme=MaterialAdw\n", "xdg-desktop-portal/niri-portals.conf": "portal"} {
+			data, err := os.ReadFile(filepath.Join(root, ".config", rel))
+			if err != nil || string(data) != want {
+				t.Fatalf("%s: %q %v", rel, data, err)
+			}
+		}
+	}
+}

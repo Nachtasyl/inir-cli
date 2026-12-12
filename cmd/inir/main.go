@@ -526,6 +526,15 @@ func main() {
 			if len(args) >= 2 && args[1] == "third-party" {
 				os.Exit(deps.ExternalCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) == 3 && args[1] == "setup-desktop" {
+				if args[2] == "--probe" {
+					fmt.Println("setup-desktop-v1")
+				} else if err := session.SetupDesktop(context.Background(), session.NewEnv(os.Environ()), args[2], os.Stderr); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				return
+			}
 			if len(args) >= 2 && args[1] == "setup-groups" {
 				os.Exit(deps.SetupGroupsCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}

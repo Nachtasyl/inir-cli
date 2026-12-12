@@ -2,11 +2,13 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -411,4 +413,89 @@ func SyncAccelHooks(e Env) (int, error) {
 		}
 	}
 	return count, nil
+}
+
+func SetupDesktop(ctx context.Context, e Env, repo string, stderr io.Writer) error {
+	config, err := integrationPath(e, "XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		return err
+	}
+	portal, err := integrationAsset(repo, "dots/.config/xdg-desktop-portal/niri-portals.conf")
+	if err != nil {
+		return err
+	}
+	for _, item := range []struct {
+		path string
+		data []byte
+	}{
+		{"Kvantum/kvantum.kvconfig", []byte("[General]\ntheme=MaterialAdw\n")},
+		{"xdg-desktop-portal/niri-portals.conf", portal.data},
+	} {
+		target, err := integrationSnapshot(filepath.Join(config, item.path))
+		if err != nil {
+			return err
+		}
+		if target.link != "" {
+			fmt.Fprintln(stderr, "Preserving linked configuration:", target.path)
+			continue
+		}
+		mode := os.FileMode(0644)
+		if target.info != nil {
+			mode = target.info.Mode().Perm()
+		}
+		if _, err := target.publish(item.data, "", mode); err != nil {
+			return err
+		}
+	}
+	dirs := e.Get("XDG_DATA_DIRS")
+	if dirs == "" {
+		dirs = "/usr/local/share:/usr/share"
+	}
+	theme := func(kind, name string) string {
+		for _, dir := range append([]string{e.home("XDG_DATA_HOME", ".local/share"), "/usr/share"}, filepath.SplitList(dirs)...) {
+			if filepath.IsAbs(dir) {
+				if _, err := os.Stat(filepath.Join(dir, kind, name)); err == nil {
+					return name
+				}
+			}
+		}
+		return "Adwaita"
+	}
+	icons := theme("icons", "WhiteSur-dark")
+	gtk := theme("themes", "adw-gtk3-dark")
+	cursor := theme("icons", "capitaine-cursors-light")
+	for _, argv := range [][]string{
+		{"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "prefer-dark"},
+		{"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk},
+		{"gsettings", "set", "org.gnome.desktop.interface", "icon-theme", icons},
+		{"gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", cursor},
+		{"gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "24"},
+		{"gsettings", "set", "org.gnome.desktop.interface", "font-name", "Rubik 11"},
+		{"kwriteconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "widgetStyle", "Darkly"},
+		{"kwriteconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme", "Darkly"},
+		{"kwriteconfig6", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", icons},
+		{"dconf", "write", "/org/gnome/nautilus/preferences/default-folder-viewer", "'list-view'"},
+		{"dconf", "write", "/org/gnome/nautilus/list-view/use-tree-view", "true"},
+		{"dconf", "write", "/org/gnome/nautilus/list-view/default-zoom-level", "'small'"},
+		{"dconf", "write", "/org/gnome/nautilus/list-view/default-visible-columns", "['name', 'size', 'type', 'date_modified']"},
+		{"dconf", "write", "/org/gnome/nautilus/list-view/default-column-order", "['name', 'size', 'type', 'owner', 'group', 'permissions', 'date_modified', 'date_accessed', 'date_created', 'recency', 'detailed_type']"},
+		{"dconf", "write", "/org/gnome/nautilus/preferences/show-hidden-files", "false"},
+		{"dconf", "write", "/org/gnome/nautilus/preferences/date-time-format", "'simple'"},
+		{"dconf", "write", "/org/gnome/nautilus/window-state/initial-size", "(1100, 700)"},
+	} {
+		if _, err := exec.LookPath(argv[0]); err != nil {
+			continue
+		}
+		if argv[0] != "kwriteconfig6" && e.Get("DBUS_SESSION_BUS_ADDRESS") == "" {
+			if _, err := exec.LookPath("dbus-run-session"); err == nil {
+				argv = append([]string{"dbus-run-session", "--"}, argv...)
+			}
+		}
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Env = e.List()
+		if err := cmd.Run(); err != nil {
+			fmt.Fprintln(stderr, argv[0], err)
+		}
+	}
+	return ctx.Err()
 }
