@@ -188,10 +188,7 @@ func (r Runit) ownedRun() error {
 	if err != nil {
 		return err
 	}
-	launcher := "'" + strings.ReplaceAll(r.Launcher, "'", "'\\''") + "'"
-	plain := "#!/bin/sh\nexec " + launcher + " run --session\n"
-	turnstile := "#!/bin/sh\nexec chpst -e \"$TURNSTILE_ENV_DIR\" /usr/bin/env QS_DISABLE_POLKIT=1 " + launcher + " run --session\n"
-	if string(data) != plain && string(data) != turnstile {
+	if string(data) != r.script(false) && string(data) != r.script(true) {
 		return fmt.Errorf("refusing to remove modified run file: %s/run", r.Dir)
 	}
 	return nil
@@ -308,4 +305,12 @@ func (r Runit) Environment() (Env, error) {
 		owner = NewEnv(strings.Split(string(data), "\x00"))
 	}
 	return owner, nil
+}
+
+func (r Runit) script(turnstile bool) string {
+	launcher := "'" + strings.ReplaceAll(r.Launcher, "'", "'\\''") + "'"
+	if !turnstile {
+		return "#!/bin/sh\nexec " + launcher + " run --session\n"
+	}
+	return "#!/bin/sh\nexec chpst -e \"$TURNSTILE_ENV_DIR\" /usr/bin/env QS_DISABLE_POLKIT=1 " + launcher + " run --session\n"
 }

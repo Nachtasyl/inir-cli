@@ -14,6 +14,16 @@ import (
 // Handoff is the login-time counterpart of the native service controller.
 // The compositor's environment, not that of an old shell, is authoritative.
 func Handoff(e Env, mode string) error {
+	if mode == "systemd" {
+		if _, err := systemctl(10*time.Second, "--user", "import-environment", "XDG_MENU_PREFIX"); err != nil {
+			return err
+		}
+		bin, err := exec.LookPath("kbuildsycoca6")
+		if err != nil {
+			return err
+		}
+		return syscall.Exec(bin, []string{bin}, e.List())
+	}
 	run := runtimeDirOf(e)
 	if mode == "" {
 		if NewSystemd(run).Usable() {
