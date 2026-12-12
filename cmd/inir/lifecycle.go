@@ -180,6 +180,16 @@ func runLifecycleOptions(action string, o lifecycleOptions) (int, bool) {
 	e = session.Resolve(e, sd)
 	display := session.ShellDisplay(e)
 	fail := func(err error) (int, bool) { fmt.Fprintln(os.Stderr, "inir "+action+":", err); return 1, true }
+	if display == "" && (action == "stop" || action == "kill") {
+		// A rollback from a TTY, with the desktop down, has nothing to stop.
+		named := o.dir
+		if named == "" {
+			named = e.Get("INIR_RUNTIME_DIR")
+		}
+		if dir, err := lifecycleDir(named, "", shell.ConfigDirs()); err == nil && len(shell.Instances(filepath.Join(dir, "shell.qml"))) == 0 {
+			return 0, true
+		}
+	}
 	if display == "" {
 		return fail(errors.New("no Wayland session (or Jay privileged socket); use inir service for administrative control"))
 	}
