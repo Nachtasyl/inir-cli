@@ -264,10 +264,8 @@ func memberByHash(root *os.Root, hash string) (string, error) {
 			return err
 		}
 		if file.Hash == hash {
-			if found != "" {
-				return fmt.Errorf("ambiguous verified archive member")
-			}
 			found = name
+			return fs.SkipAll
 		}
 		return nil
 	})

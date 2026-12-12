@@ -23,6 +23,13 @@ func TestArchiveFormatsAndVerifiedFont(t *testing.T) {
 	if _, err := member.Write(font); err != nil {
 		t.Fatal(err)
 	}
+	proof, err := writer.Create("upstream/out/proof/Font[axes].ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := proof.Write(font); err != nil {
+		t.Fatal(err)
+	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
