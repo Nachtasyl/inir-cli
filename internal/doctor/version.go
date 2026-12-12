@@ -128,7 +128,14 @@ func (c *checker) versionTracking(s *step) {
 }
 
 func publishVersionRecord(path string, old []byte, missing bool, replacement []byte, validate func() error) error {
-	return publishVersionReplacement(path, old, missing, replacement, true, validate)
+	return publishVersionReplacement(path, old, missing, replacement, !linkedRecord(old), validate)
+}
+
+// linkedRecord is a readable record of a linked checkout. It falls behind with
+// every commit, so refreshing it leaves no copy: one per start piled up.
+func linkedRecord(data []byte) bool {
+	record := versionRecord(data)
+	return record != nil && firstString(record, "installMode", "install_mode") == "repo-link"
 }
 
 // Repair retains the original record. Expected installation writes do not

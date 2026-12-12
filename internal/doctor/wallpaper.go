@@ -209,7 +209,7 @@ func (c *checker) daemon(s *step, cfg map[string]any) {
 	}
 	var daemons []process
 	for _, p := range c.running("awww-daemon") {
-		if !contains(p.args, "-n") && !contains(p.args, "--namespace") && sameDisplay(p.pid, c.e.Getenv("WAYLAND_DISPLAY")) {
+		if !contains(p.args, "-n") && !contains(p.args, "--namespace") && sameDisplay(p.pid, c.e.Getenv("XDG_RUNTIME_DIR"), c.e.Getenv("WAYLAND_DISPLAY")) {
 			daemons = append(daemons, p)
 		}
 	}
@@ -292,9 +292,11 @@ func (c *checker) madeByShell(path string) bool {
 	return false
 }
 
-func sameDisplay(pid int, display string) bool {
+// A nested session names its socket wayland-1 too, in a runtime dir of its own: both must match.
+func sameDisplay(pid int, runtimeDir, display string) bool {
 	env, err := shell.Environ(pid)
-	return err == nil && (display == "" || contains(env, "WAYLAND_DISPLAY="+display))
+	return err == nil && (display == "" || contains(env, "WAYLAND_DISPLAY="+display)) &&
+		(runtimeDir == "" || contains(env, "XDG_RUNTIME_DIR="+runtimeDir))
 }
 
 // wallpaperChoices are the settings that make a pick look like it did nothing; they stay, and are named.

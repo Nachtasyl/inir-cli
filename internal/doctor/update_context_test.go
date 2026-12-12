@@ -57,6 +57,16 @@ func TestUpdateContextLinkedMetadata(t *testing.T) {
 	if len(backups) != 1 || string(versionBytes(t, backups[0])) != old {
 		t.Fatalf("recovery copy: %v", backups)
 	}
+	// Each commit leaves the linked record behind; refreshing it keeps no copy.
+	if out, err := exec.Command("git", "-C", e.RuntimeDir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "next").CombinedOutput(); err != nil {
+		t.Fatalf("git: %v %s", err, out)
+	}
+	if _, err := e.ResolveUpdateContext(e.RuntimeDir); err != nil || bytes.Equal(data, versionBytes(t, file)) {
+		t.Fatalf("stale record not refreshed: %v", err)
+	}
+	if backups, _ := filepath.Glob(file + ".bak-*"); len(backups) != 1 {
+		t.Fatalf("a refreshed linked record was archived: %v", backups)
+	}
 }
 
 func TestUpdateContextCopiedIdentity(t *testing.T) {
