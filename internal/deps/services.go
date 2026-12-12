@@ -2,6 +2,7 @@ package deps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -79,6 +80,16 @@ func SetupServicesCommand(ctx context.Context, args []string, in *os.File, out, 
 	ctl := func(argv ...string) bool { return exec.CommandContext(ctx, "systemctl", argv...).Run() == nil }
 	var err error
 	switch args[0] {
+	case "void-network":
+		err = switchNetwork("/etc/sv/NetworkManager", "/var/service", args[1:], root)
+	case "void-sddm":
+		for _, dm := range []string{"gdm", "lightdm", "lxdm", "greetd", "xdm", "plasmalogin"} {
+			if _, e := os.Lstat("/var/service/" + dm); !os.IsNotExist(e) {
+				fmt.Fprintln(stderr, "Keeping existing login service:", dm)
+				return 0
+			}
+		}
+		err = serviceLink("/etc/sv/sddm", "/var/service/sddm", root)
 	case "void-session", "bluetoothd", "power-profiles-daemon":
 		names := args
 		if len(args) != 1 {
@@ -199,4 +210,50 @@ unset _inir_d
 		return 1
 	}
 	return 0
+}
+
+func switchNetwork(source, dir string, approved []string, root func(...string) error) (err error) {
+	dst := filepath.Join(dir, "NetworkManager")
+	st, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if active, e := os.Lstat(dst); e == nil {
+		other, e := os.Stat(dst)
+		if e != nil || active.Mode()&os.ModeSymlink == 0 || !os.SameFile(st, other) {
+			return fmt.Errorf("preserving existing %s", dst)
+		}
+	} else if !os.IsNotExist(e) {
+		return e
+	}
+	var removed []string
+	defer func() {
+		if err == nil {
+			return
+		}
+		for i, path := range removed {
+			if restore := root("ln", "-sT", "--", approved[2*i+1], path); restore != nil {
+				err = errors.Join(err, fmt.Errorf("restore %s: %w", path, restore))
+			}
+		}
+	}()
+	for _, name := range []string{"dhcpcd", "wpa_supplicant", "wicd"} {
+		path := filepath.Join(dir, name)
+		target, e := os.Readlink(path)
+		if os.IsNotExist(e) {
+			continue
+		}
+		i := len(removed) * 2
+		if e != nil || len(approved) < i+2 || path != approved[i] || target != approved[i+1] {
+			return fmt.Errorf("network services changed, preserving %s", path)
+		}
+		if err = root("unlink", path); err != nil {
+			return err
+		}
+		removed = append(removed, path)
+	}
+	if len(removed)*2 != len(approved) {
+		return fmt.Errorf("network services changed, retry setup")
+	}
+	return serviceLink(source, dst, root)
 }

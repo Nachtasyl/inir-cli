@@ -29,3 +29,32 @@ func TestServiceSetup(t *testing.T) {
 		t.Fatal("replaced existing service")
 	}
 }
+
+func TestNetworkRollback(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "packaged")
+	if err := os.Mkdir(source, 0755); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "dhcpcd")
+	if err := os.Symlink("../dhcpcd", old); err != nil {
+		t.Fatal(err)
+	}
+	root := func(argv ...string) error {
+		if argv[0] == "unlink" {
+			return os.Remove(argv[1])
+		}
+		if len(argv) == 4 {
+			return os.ErrPermission
+		}
+		return os.Symlink(argv[3], argv[4])
+	}
+	for _, approved := range [][]string{nil, {old, "../dhcpcd"}} {
+		if err := switchNetwork(source, dir, approved, root); err == nil {
+			t.Fatal("expected failure")
+		}
+		if target, err := os.Readlink(old); err != nil || target != "../dhcpcd" {
+			t.Fatal(target, err)
+		}
+	}
+}
