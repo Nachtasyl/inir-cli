@@ -179,3 +179,29 @@ func TestSetupAssetsPreserveUserFiles(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestPrepareUserStateAndPreferences(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	core, cache, state := filepath.Join(root, "config/inir"), filepath.Join(root, "cache"), filepath.Join(root, "state")
+	marker := filepath.Join(core, "installed_true")
+	put(t, root, ".local/share/inir-uninstall-backup-01/inir/config.json", `{"hotspot":{"password":"kept"}}`)
+	put(t, root, ".local/share/inir-uninstall-backup-01/quickshell-state/todo.json", "tasks")
+	put(t, cache, "quickshell/notifications/notifications.json", "notifications")
+	for range 2 {
+		if err := prepareUserState(t.Context(), core, marker, state, cache, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if err := setupPreference(filepath.Join(core, "config.json"), "hotspot", "password", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := finishConfig(marker, filepath.Join(core, "installed_listfile")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"config/inir/config.json": `{"hotspot":{"password":"kept"}}`, "state/quickshell/user/todo.json": "tasks", "state/quickshell/user/notifications.json": "notifications", "config/inir/installed_listfile": marker + "\n"} {
+		if b, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(b) != want {
+			t.Fatal(name, string(b), err)
+		}
+	}
+}

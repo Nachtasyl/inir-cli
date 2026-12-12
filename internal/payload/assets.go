@@ -299,7 +299,11 @@ func syncIconTheme(config string) error {
 	if theme == "" {
 		return nil
 	}
-	path, err := resolveMissing(filepath.Join(config, "kdeglobals"))
+	return setThemeKey(filepath.Join(config, "kdeglobals"), "[Icons]", "Theme", theme)
+}
+
+func setThemeKey(path, header, setting, theme string) error {
+	path, err := resolveMissing(path)
 	if err != nil {
 		return err
 	}
@@ -318,23 +322,23 @@ func syncIconTheme(config string) error {
 			if section >= 0 {
 				break
 			}
-			if line == "[Icons]" {
+			if line == header {
 				section = i
 			}
-		} else if k, _, ok := strings.Cut(line, "="); ok && section >= 0 && strings.TrimSpace(k) == "Theme" {
+		} else if k, _, ok := strings.Cut(line, "="); ok && section >= 0 && strings.TrimSpace(k) == setting {
 			key = i
 			break
 		}
 	}
 	if section < 0 {
 		section = len(lines)
-		lines = append(lines, "[Icons]")
+		lines = append(lines, header)
 	}
 	if key < 0 {
 		key = section + 1
 		lines = slices.Insert(lines, key, "")
 	}
-	lines[key] = "Theme=" + theme
+	lines[key] = setting + "=" + theme
 	next := strings.Join(lines, "\n") + "\n"
 	if next == string(data) {
 		return nil

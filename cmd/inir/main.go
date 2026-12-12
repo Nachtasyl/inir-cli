@@ -393,6 +393,9 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "setup-config" {
+				os.Exit(payload.SetupConfigCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "void-warp" {
 				os.Exit(deps.WarpCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}
