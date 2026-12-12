@@ -130,3 +130,52 @@ func TestInstallDir(t *testing.T) {
 		t.Fatal("escaping source link accepted")
 	}
 }
+
+func TestSetupAssetsPreserveUserFiles(t *testing.T) {
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+	put(t, src, "templates.json", `{"templates":[{"output":"builtin"}]}`)
+	put(t, dst, "config.toml", "[templates.custom]")
+	ledger := filepath.Join(root, "installed")
+	if err := mergeTemplates(src, dst, ledger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "templates.json")); !os.IsNotExist(err) {
+		t.Fatal("legacy settings shadowed")
+	}
+	put(t, dst, "templates.json", `{"meta":123,"templates":[{"output":"builtin"},{"output":"custom"},{"output":"~/.config/gtk-4.0/gtk.css"}]}`)
+	for range 2 {
+		if err := mergeTemplates(src, dst, ledger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dst, "templates.json"))
+	if err != nil || !strings.Contains(string(b), "custom") || !strings.Contains(string(b), "123") || strings.Contains(string(b), "gtk.css") || strings.Count(string(b), "builtin") != 1 {
+		t.Fatal(string(b), err)
+	}
+	put(t, src, "thumbs/a.webp", "thumb")
+	put(t, src, "b.webp", "full")
+	put(t, src, "c.jpg", "image")
+	put(t, dst, "c.jpg", "mine")
+	var first strings.Builder
+	if err := copyWalls(src, dst, true, &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.String() != filepath.Join(dst, "c.jpg")+"\n" {
+		t.Fatal(first.String())
+	}
+	if _, err := os.Stat(filepath.Join(dst, "a.webp")); !os.IsNotExist(err) {
+		t.Fatal("thumbnail installed")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "c.jpg")); string(b) != "mine" {
+		t.Fatal("wallpaper overwritten")
+	}
+	put(t, dst, "gtk-3.0/settings.ini", "gtk-icon-theme-name=F&/oo")
+	put(t, dst, "kdeglobals", "[Other]\nTheme=keep\n[Icons]\nTheme=old\n")
+	if err := syncIconTheme(dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "kdeglobals")); string(b) != "[Other]\nTheme=keep\n[Icons]\nTheme=F&/oo\n" {
+		t.Fatal(string(b))
+	}
+}

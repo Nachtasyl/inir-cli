@@ -393,6 +393,9 @@ func main() {
 				os.Exit(2)
 			}
 		case "cli":
+			if len(args) >= 2 && args[1] == "setup-assets" {
+				os.Exit(payload.SetupAssetsCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "setup-stages" {
 				os.Exit(installer.SetupStagesCommand(args[2:], os.Stdout, os.Stderr))
 			}
