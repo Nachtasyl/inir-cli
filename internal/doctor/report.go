@@ -106,7 +106,6 @@ func (s *step) fail(t string)         { s.add(LevelFail, t) }
 func (s *step) warn(t string)         { s.add(LevelWarn, t) }
 func (s *step) info(t string)         { s.add(LevelInfo, t) }
 func (s *step) hint(t string)         { s.add(LevelHint, t) }
-func (s *step) skip(t string)         { s.skipped = true; s.info(t) }
 func (s *step) fixable(problem, fix string) {
 	s.lines = append(s.lines, Line{Level: LevelFixable, Text: problem, Fix: fix})
 }

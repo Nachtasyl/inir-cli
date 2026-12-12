@@ -58,10 +58,3 @@ func runtimeDir() string {
 	}
 	return fmt.Sprintf("/run/user/%d", os.Getuid())
 }
-
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}

@@ -27,18 +27,6 @@ type transaction struct {
 
 func (e *Env) transactionPath() string { return filepath.Join(e.State, "pending.json") }
 
-func (e *Env) CheckState() error {
-	if exists(e.transactionPath()) {
-		unlock, err := e.lock()
-		if err != nil {
-			return err
-		}
-		defer unlock()
-	}
-	_, err := e.loadRecords()
-	return err
-}
-
 func (t transaction) staging() string {
 	if t.Kind == "theme" || t.Kind == "iris-theme" {
 		return filepath.Join(t.Temp, "item", "theme.json")

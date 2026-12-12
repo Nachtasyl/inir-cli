@@ -174,10 +174,6 @@ func InstallFilesCommand(ctx context.Context, args []string, out, stderr io.Writ
 }
 
 func InstallDirCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "--probe" {
-		fmt.Fprintln(out, "install-dir-v1")
-		return 0
-	}
 	if len(args) < 4 {
 		return 2
 	}

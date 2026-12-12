@@ -404,20 +404,7 @@ func main() {
 			if len(args) >= 2 && args[1] == "setup-stages" {
 				os.Exit(installer.SetupStagesCommand(args[2:], os.Stdout, os.Stderr))
 			}
-			if len(args) >= 2 && args[1] == "setup-root" {
-				if len(args) != 3 {
-					os.Exit(2)
-				}
-				if args[2] == "--probe" {
-					fmt.Println("setup-root-v1")
-					return
-				}
-				if !filepath.IsAbs(args[2]) {
-					os.Exit(2)
-				}
-				fmt.Println(doctor.BootstrapRoot(args[2]))
-				return
-			}
+
 			if len(args) >= 2 && args[1] == "install-conflicts" {
 				os.Exit(installer.ConflictCommand(context.Background(), args[2:], os.Stdout))
 			}
@@ -440,9 +427,7 @@ func main() {
 			if len(args) >= 2 && args[1] == "sddm-theme" {
 				os.Exit(session.SDDMThemeCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}
-			if len(args) >= 2 && args[1] == "install-dir" {
-				os.Exit(payload.InstallDirCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
-			}
+
 			if len(args) >= 2 && args[1] == "install-files" {
 				os.Exit(payload.InstallFilesCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
@@ -487,10 +472,7 @@ func main() {
 			if len(args) >= 2 && args[1] == "runtime-maintenance" {
 				os.Exit(payload.MaintenanceCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
-			if len(args) == 3 && args[1] == "restart-verify-runit" && args[2] == "--probe" {
-				fmt.Println("restart-verify-runit-v1")
-				return
-			}
+
 			if len(args) >= 2 && args[1] == "restart-verify" {
 				os.Exit(session.RestartVerifyCommand(context.Background(), session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
 			}
@@ -509,9 +491,7 @@ func main() {
 			if len(args) >= 2 && args[1] == "snapshot-restore" {
 				os.Exit(installer.SnapshotRestoreCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
-			if len(args) >= 2 && args[1] == "launch-environment" {
-				os.Exit(session.LaunchEnvironmentCommand(session.NewEnv(os.Environ()), args[2:], os.Stdout, os.Stderr))
-			}
+
 			if len(args) >= 2 && args[1] == "update-check" {
 				os.Exit(updatecheck.Command(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
