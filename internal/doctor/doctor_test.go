@@ -696,3 +696,12 @@ func TestSupportedCompositorUnitsInstalledGeneration(t *testing.T) {
 		t.Fatalf("current service wants: %v", got)
 	}
 }
+
+func TestABIRecipeRelease(t *testing.T) {
+	recipe := "pkgver=0.3.2\npkgrel=1\n"
+	for v, rel := range map[string]string{"0.3.2-2": "2.1", "0.3.2-2.1": "2.2", "0.3.1-4": "1", "broken": "1"} {
+		if got := bumpRecipe(recipe, v); got != "pkgver=0.3.2\npkgrel="+rel+"\n" {
+			t.Fatal(v, got)
+		}
+	}
+}

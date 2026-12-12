@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -35,11 +36,15 @@ func runVoidPreflight(name string, args []string) int {
 }
 
 // runDoctor is `inir doctor [--check] [--json] [-y] [--only=N,M] [WHAT...]`.
-// --check changes nothing. The launcher keeps --fix-abi, --perf and -c.
+// --check changes nothing.
 func runDoctor(args []string) (int, bool) {
 	opt := doctor.Options{Fix: true, Out: os.Stdout, Pretty: true}
 	asJSON := false
-	for _, a := range args {
+	var perf, abi bool
+	var dir string
+	for len(args) > 0 {
+		a := args[0]
+		args = args[1:]
 		switch {
 		case a == "--check":
 			opt.Fix = false
@@ -79,8 +84,18 @@ inir doctor wallpaper, inir doctor sound.
 				return 2, true
 			}
 			opt.Only = append(opt.Only, found...)
-		case a == "--fix-abi" || a == "--perf" || a == "-c" || strings.HasPrefix(a, "--config"):
-			return 0, false // the launcher's
+		case a == "--fix-abi":
+			abi = true
+		case a == "--perf":
+			perf = true
+		case a == "-c" || a == "--config":
+			if len(args) == 0 || args[0] == "" {
+				fmt.Fprintln(os.Stderr, "Missing path after", a)
+				return 1, true
+			}
+			dir, args = args[0], args[1:]
+		case strings.HasPrefix(a, "--config="):
+			dir = strings.TrimPrefix(a, "--config=")
 		default:
 			ui.Log("inir doctor").Error("no such option", "option", a, "help", "inir doctor --help")
 			return 2, true
@@ -90,7 +105,29 @@ inir doctor wallpaper, inir doctor sound.
 		opt.Pretty = false
 		opt.Out = os.Stderr
 	}
-	r := doctor.Run(doctor.NewEnv(), opt)
+	e := doctor.NewEnv()
+	if dir != "" {
+		real, err := filepath.Abs(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1, true
+		}
+		if _, err := os.Stat(filepath.Join(real, "shell.qml")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1, true
+		}
+		e.RuntimeDir = real
+		if _, err := os.Stat(filepath.Join(real, "setup")); err == nil {
+			e.SetupDir = real
+		}
+	}
+	if perf {
+		return doctor.PerfSnapshot(e, os.Stdout, os.Stderr), true
+	}
+	if abi {
+		return doctor.FixABI(e, opt.Yes, os.Stderr), true
+	}
+	r := doctor.Run(e, opt)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")

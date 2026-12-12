@@ -298,13 +298,7 @@ func (c *checker) rebuildForQt(out io.Writer) {
 	}
 	fmt.Fprintf(out, "\n  Quickshell was built for another Qt version: %s\n", msg)
 	fmt.Fprintln(out, "  Quickshell uses Qt internals and asks to be rebuilt after every Qt update. Until then it can crash.")
-	launcher := filepath.Join(c.e.payloadRoot(), "scripts", "inir")
-	if c.e.payloadRoot() == "" || !isFile(launcher) {
-		return
-	}
-	cmd := exec.Command("bash", launcher, "doctor", "--fix-abi")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, out
-	cmd.Run()
+	FixABI(c.e, false, out)
 }
 
 func isTerminal(f *os.File) bool {

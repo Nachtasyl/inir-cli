@@ -67,8 +67,16 @@ func themeRoot() string {
 
 // runTheme owns the target interface; Accel owns actual theme application.
 func runTheme(args []string) (int, bool) {
-	if len(args) == 0 {
-		return 0, false
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(os.Stderr, `Usage: inir theme <command> [args...]
+
+Commands:
+  list-targets          List declared theming targets
+  inspect <id>          Show manifest, module, and resolved input info for a target
+  doctor [id]           Validate all targets, or a specific one
+  scaffold <id>         Create a new target manifest and module stub
+  apply <ids...|all>    Apply one or more theming targets`)
+		return 0, true
 	}
 	action := args[0]
 	switch action {
@@ -93,7 +101,8 @@ func runTheme(args []string) (int, bool) {
 			return 1, true
 		}
 	default:
-		return 0, false
+		fmt.Fprintln(os.Stderr, "Unknown theme action:", action)
+		return 1, true
 	}
 	opts := map[string]string{"--category": "custom", "--config-key": "appearance.wallpaperTheming.enableAppsAndShell",
 		"--index": "70", "--config": theme.DefaultConfig()}
