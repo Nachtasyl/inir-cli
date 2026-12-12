@@ -64,11 +64,10 @@ func syncSuper(ctx context.Context, e Env, enable bool, supervisor, root string,
 		}
 		s := string(b)
 		if path == run {
-			return strings.HasPrefix(s, "#!/bin/sh\n# Managed by iNiR.\n"), nil
+			return strings.HasPrefix(s, runHeader), nil
 		}
 		return strings.Contains(s, "Description=Super key tap -> Quickshell") && (strings.Contains(s, " super-overview-daemon") || strings.Contains(s, "_super_overview_daemon.py")), nil
 	}
-	r := Runit{Dir: dir}
 	ok, err := managed(run)
 	if err != nil {
 		return err
@@ -77,16 +76,8 @@ func syncSuper(ctx context.Context, e Env, enable bool, supervisor, root string,
 		return fmt.Errorf("unmanaged service: %s", run)
 	}
 	if ok && (!enable || systemd) {
-		if _, err := os.Lstat(run); err == nil {
-			if status, _ := r.Status(); strings.HasPrefix(status, "run:") {
-				if _, err := r.commandContext(ctx, "down"); err != nil {
-					return err
-				}
-			}
-			if err := os.Remove(run); err != nil {
-				return err
-			}
-			_ = os.Remove(dir)
+		if err := syncRun(ctx, dir, "", false); err != nil {
+			return err
 		}
 	}
 	for _, unit := range []string{name + ".service", "ii-super-overview.service"} {
@@ -149,16 +140,8 @@ func syncSuper(ctx context.Context, e Env, enable bool, supervisor, root string,
 		if supervisor == "turnstile" {
 			cmd = "chpst -e \"$TURNSTILE_ENV_DIR\" " + cmd
 		}
-		if err := writeUnitFile(run, []byte("#!/bin/sh\n# Managed by iNiR.\nexec "+cmd+" super-overview-daemon\n"), ""); err != nil {
+		if err := syncRun(ctx, dir, "exec "+cmd+" super-overview-daemon", true); err != nil {
 			return err
-		}
-		if err := os.Chmod(run, 0755); err != nil {
-			return err
-		}
-		if status, _ := r.Status(); strings.HasPrefix(status, "run:") {
-			if _, err := r.commandContext(ctx, "restart"); err != nil {
-				return err
-			}
 		}
 	}
 	for _, prefix := range []string{"inir", "ii"} {
@@ -167,7 +150,10 @@ func syncSuper(ctx context.Context, e Env, enable bool, supervisor, root string,
 		}
 		path := filepath.Join(e["HOME"], ".local/bin", prefix+"_super_overview_daemon.py")
 		if filepath.IsAbs(path) {
-			if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+			if old, err := integrationSnapshot(path); err == nil && strings.Contains(string(old.data), "SUPER_CODES = {ecodes.KEY_LEFTMETA, ecodes.KEY_RIGHTMETA}") && strings.Contains(string(old.data), "overview") {
+				if err := old.unchanged(); err != nil {
+					return err
+				}
 				if err := os.Remove(path); err != nil {
 					return err
 				}
