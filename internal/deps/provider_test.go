@@ -149,3 +149,46 @@ func TestTransactionRequiresInstalledPostcondition(t *testing.T) {
 		t.Fatal("false successful install accepted")
 	}
 }
+
+func TestSetupGroups(t *testing.T) {
+	var commands []string
+	account := "input video"
+	sys := System{
+		Query: func(name string, args ...string) (string, int) {
+			switch name + " " + strings.Join(args, " ") {
+			case "id -un":
+				return "testuser", 0
+			case "id -nG":
+				return "video input", 0
+			case "id -nG testuser":
+				return account, 0
+			case "getent group i2c", "getent group bluetooth":
+				if !strings.Contains(account, "i2c") || args[1] == "bluetooth" {
+					return "", 2
+				}
+			}
+			return "", 0
+		},
+		Run: func(name string, args ...string) error {
+			commands = append(commands, name+" "+strings.Join(args, " "))
+			return nil
+		},
+	}
+	for _, void := range []bool{false, true} {
+		commands = nil
+		account = "input video"
+		want := "i2c"
+		if void {
+			want += ",network"
+		}
+		groups, changed, err := setupGroups(sys, void, true)
+		if err != nil || !changed || strings.Contains(groups, "bluetooth") || !reflect.DeepEqual(commands, []string{"groupadd --system i2c", "usermod -aG " + want + " testuser"}) {
+			t.Fatalf("groups %s, commands %v, err %v", groups, commands, err)
+		}
+		account = "video input i2c network"
+		commands = nil
+		if _, changed, err = setupGroups(sys, void, true); err != nil || !changed || len(commands) != 0 {
+			t.Fatalf("pending login caused another write: %v %v", commands, err)
+		}
+	}
+}

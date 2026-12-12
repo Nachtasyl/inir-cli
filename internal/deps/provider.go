@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -285,5 +286,84 @@ func runProviderPrivileged(ctx context.Context, mode string, args []string, in *
 		fmt.Fprintln(errOut, "dependency provider:", err)
 		return 127
 	}
+	return 0
+}
+
+func setupGroups(sys System, void, toolkit bool) (string, bool, error) {
+	user, code := sys.Query("id", "-un")
+	user = strings.TrimSpace(user)
+	if code != 0 || user == "" || strings.HasPrefix(user, "-") {
+		return "", false, fmt.Errorf("cannot determine current user")
+	}
+	session, code := sys.Query("id", "-nG")
+	if code != 0 {
+		return "", false, fmt.Errorf("cannot determine session groups")
+	}
+	account, code := sys.Query("id", "-nG", user)
+	if code != 0 {
+		return "", false, fmt.Errorf("cannot determine groups for %s", user)
+	}
+	required := []string{"video", "i2c", "input"}
+	if void {
+		required = append(required, "network")
+		if toolkit {
+			required = append(required, "bluetooth")
+		}
+	}
+	var missing, create, groups []string
+	relogin := false
+	for _, group := range required {
+		switch _, rc := sys.Query("getent", "group", group); rc {
+		case 0:
+		case 2:
+			if group == "bluetooth" {
+				continue
+			}
+			create = append(create, group)
+		default:
+			return "", false, fmt.Errorf("cannot query group %s (exit %d)", group, rc)
+		}
+		groups = append(groups, group)
+		if !slices.Contains(strings.Fields(account), group) {
+			missing = append(missing, group)
+		}
+		if !slices.Contains(strings.Fields(session), group) {
+			relogin = true
+		}
+	}
+	for _, group := range create {
+		if err := sys.Run("groupadd", "--system", group); err != nil {
+			return "", false, err
+		}
+	}
+	if len(missing) > 0 {
+		if err := sys.Run("usermod", "-aG", strings.Join(missing, ","), user); err != nil {
+			return "", false, err
+		}
+	}
+	return strings.Join(groups, ","), relogin, nil
+}
+
+func SetupGroupsCommand(ctx context.Context, args []string, in *os.File, out, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		fmt.Fprintln(out, "setup-groups-v1")
+		return 0
+	}
+	if len(args) != 2 || (args[1] != "true" && args[1] != "false") {
+		return 2
+	}
+	sys := RealSystem()
+	sys.Run = func(name string, args ...string) error {
+		if code := runProviderPrivileged(ctx, "auto", append([]string{name}, args...), in, stderr, stderr); code != 0 {
+			return fmt.Errorf("%s failed (exit %d)", name, code)
+		}
+		return nil
+	}
+	groups, relogin, err := setupGroups(sys, args[0] == "void", args[1] == "true")
+	if err != nil {
+		fmt.Fprintln(stderr, "setup groups:", err)
+		return 1
+	}
+	fmt.Fprintf(out, "%s\t%t\n", groups, relogin)
 	return 0
 }

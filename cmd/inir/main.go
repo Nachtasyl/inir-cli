@@ -526,6 +526,9 @@ func main() {
 			if len(args) >= 2 && args[1] == "third-party" {
 				os.Exit(deps.ExternalCommand(context.Background(), args[2:], os.Stdout, os.Stderr))
 			}
+			if len(args) >= 2 && args[1] == "setup-groups" {
+				os.Exit(deps.SetupGroupsCommand(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
+			}
 			if len(args) >= 2 && args[1] == "dependency-provider" {
 				os.Exit(deps.Command(context.Background(), args[2:], os.Stdin, os.Stdout, os.Stderr))
 			}
