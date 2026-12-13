@@ -9,12 +9,12 @@ Every command runs here; the shell's `scripts/inir` only finds this binary and s
   when piped.
 - **The channel**: `inir channel` shows or changes between stable and prerelease and updates to the one picked;
   `inir channel stable` goes back.
-- **IPC calls** to a running shell (`inir <target> <function> [args]`), about 2.5 times
-  faster than through the bash launcher (35 ms against 88 ms for `inir colorMode get`,
-  2026-11-14, Ryzen 7 5700G).
+- **IPC calls** to a running shell. On 2026-12-13, `inir colorMode get` took **29.73 ms** via the
+  0.2.24 binary and **33.04 ms** via `scripts/inir` delegating to that binary. These are wall-clock
+  medians of 21 alternating calls per path after warm-up, checking each JSON response on iNiR 3.2.1,
+  qs-rs 0.1.18 and nested Niri on a Ryzen 7 5700G.
 - **The shell's windows**: `inir settings-window [--toggle]`, `inir welcome` and `inir kill-dialog` start
-  on the running shell's own runtime and environment (a toggle closes Settings in 160 ms); with no shell
-  running they open on their own.
+  with the active shell's runtime and environment. They can also open independently.
 - **Tab completion** for bash, zsh and fish (`inir completions install`). The scripts are
   small: on every Tab they ask `inir __complete`, which knows the launcher's commands and
   flags (`internal/cli`) and reads the installed shell's IPC surface, so they follow the
