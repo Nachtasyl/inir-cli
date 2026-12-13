@@ -18,9 +18,26 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - name: Select release channel
+        id: release-policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          config=.goreleaser.yaml
+          case "$status" in
+            ahead|diverged)
+              config="$RUNNER_TEMP/inir-goreleaser.yaml"
+              cp .goreleaser.yaml "$config"
+              printf '\nrelease:\n  prerelease: true\n  make_latest: false\n' >> "$config"
+              ;;
+            behind|identical) ;;
+            *) echo "Unknown main ancestry: $status" >&2; exit 1 ;;
+          esac
+          echo "config=$config" >> "$GITHUB_OUTPUT"
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --config ${{ steps.release-policy.outputs.config }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
