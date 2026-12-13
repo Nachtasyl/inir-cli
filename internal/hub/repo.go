@@ -73,7 +73,7 @@ var irisBuiltIn = []string{
 // What the code does, as a reviewer would grep for it. A match the listing does not declare fails.
 var detect = map[string]*regexp.Regexp{
 	"process": regexp.MustCompile(`\bProcess\s*\{|execDetached|ShellExec\.|\bbash\s+-c\b|\bsh\s+-c\b`),
-	"network": regexp.MustCompile(`XMLHttpRequest|\bcurl\b|\bwget\b|\bWebSocket\b|\bfetch\s*\(`),
+	"network": regexp.MustCompile(`XMLHttpRequest|\bcurl\b|\bwget\b|\bWebSocket\b|\bfetch\s*\(|(?i:\brtsps?://)|-rtsp_transport\b`),
 	"files":   regexp.MustCompile(`\bFileView\s*\{|\bFolderListModel\s*\{|\bwriteAdapter\b`),
 }
 

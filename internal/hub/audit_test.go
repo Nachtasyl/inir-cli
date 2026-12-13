@@ -168,6 +168,51 @@ func TestAuditSlop(t *testing.T) {
 	}
 }
 
+func TestAuditFamilyQualityIsAdvisory(t *testing.T) {
+	r, widget := auditItem(t, map[string]string{
+		"W.qml":    "Item {\n" + strings.Repeat("    // TODO: implement this\n    function f() { console.log(\"debug\") }\n", 20) + "}\n",
+		"Long.qml": "Item {\n" + strings.Repeat("    property int value: 0\n", 1600) + "}\n",
+	}, nil)
+	if widget.Slop < slopWarn || !has(widget.SlopWhy, "too big to review") {
+		t.Fatalf("fixture did not trigger the quality score: %v", widget.SlopWhy)
+	}
+	family, _ := KindOf("family")
+	folder := filepath.Join(r.Root, "widgets", "w")
+	e := &entry{id: "w", kind: family, folder: folder, item: map[string]any{}}
+	r.Errors, r.Warnings = nil, nil
+	r.audit(e, folder, filepath.Join(folder, "hub.json"), map[string]any{}, map[string]bool{})
+	if e.card.Slop != widget.Slop || len(r.Errors) != 0 || len(r.Warnings) != 0 {
+		t.Fatalf("family must keep review metrics without admission penalties: score %d, errors %v, warnings %v", e.card.Slop, r.Errors, r.Warnings)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "Unsafe.qml"), []byte("Item { Component.onCompleted: eval(source) }"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.audit(e, folder, filepath.Join(folder, "hub.json"), map[string]any{}, map[string]bool{})
+	if !has(r.Errors, "runs code built from a string") {
+		t.Fatal("family exemption must not weaken safety checks")
+	}
+}
+
+func TestAuditDetectsRTSPNetwork(t *testing.T) {
+	for _, code := range []string{
+		`property string stream: "rtsp://{host}:554/stream1"`,
+		`property string stream: "RTSPS://{host}:7441/camera"`,
+		`command: ["bash", "-c", "ffprobe -rtsp_transport tcp -i \\"$URL\\""]`,
+	} {
+		if !detect["network"].MatchString(code) {
+			t.Errorf("network activity missed: %s", code)
+		}
+	}
+	for _, code := range []string{
+		`command: ["ffmpeg", "-i", "/tmp/clip.mp4"]`,
+		`MediaPlayer { source: "file:///tmp/clip.mp4" }`,
+	} {
+		if detect["network"].MatchString(code) {
+			t.Errorf("local playback marked as network: %s", code)
+		}
+	}
+}
+
 func TestAuditSeesScriptWrites(t *testing.T) {
 	writes := map[string]string{
 		"a.sh":   "#!/bin/sh\necho x > \"$XDG_CONFIG_HOME/app/conf\"\n",

@@ -359,6 +359,11 @@ func (r *Repo) audit(e *entry, folder, hubFile string, hub map[string]any, decla
 	}
 	sort.Strings(card.SlopWhy)
 	card.Reviewed = r.reviewed()[e.id+"@"+text(hub, "version")]
+	// Families are maintained as part of the shell, not admitted as third-party items.
+	// Keep their review metrics on the audit card; security and permission checks above still apply.
+	if e.kind.Name == "family" {
+		return found
+	}
 	why := strings.Join(card.SlopWhy, "; ")
 	switch {
 	case card.Slop >= slopError && !card.Reviewed:
