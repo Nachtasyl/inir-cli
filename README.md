@@ -79,6 +79,10 @@ the design.
 It reads the shell's IPC surface from the shell repo's `scripts/lib/ipc.json`, written from the `///`
 comment above each IPC handler.
 
+## Development measurements
+
+The network overlay uses one cancellable TCP monitor while visible. Its QML adapter probes the private CLI capability once per open and preserves the previous monitor for older supported binaries. In a local development comparison on 2026-12-13, three TCP refusals against the same localhost port produced eight successful `execve` calls with the previous shell loop and three with the native monitor, including startup and the capability probe (`strace -f -e execve`). The process group stopped in 1.016 s and 0.003 s respectively in that run. These measurements describe local process overhead and cancellation, not internet latency or frame rate.
+
 ## Tests
 
 ```sh

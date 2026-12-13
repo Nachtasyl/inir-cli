@@ -268,6 +268,10 @@ func main() {
 			os.Exit(runPrivateFile(args[1:]))
 		case "__cliphist":
 			os.Exit(runClipHistory(args[1:]))
+		case "__latency-monitor":
+			os.Exit(runLatencyMonitor(args[1:]))
+		case "__network-details":
+			os.Exit(runNetworkDetails(args[1:]))
 		case "__clipboard-copy":
 			os.Exit(runClipboard(args[1:]))
 		case "__launch-app":
