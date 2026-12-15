@@ -122,42 +122,147 @@ func setAvatar(path string, size int64, check bool) error {
 	return cmd.Run()
 }
 
+const (
+	defaultKeyringObjectPath = "/org/freedesktop/secrets/aliases/default"
+	loginKeyringObjectPath   = "/org/freedesktop/secrets/collection/login"
+)
+
+type keyringActions struct {
+	lookupSecret   func() ([]byte, error)
+	collectionProp func(objectPath string) (string, error)
+	loginExists    func() bool
+	readPassword   func() ([]byte, bool)
+	unlockDaemon   func(username string, env []string, password []byte) error
+}
+
+func defaultKeyringActions() keyringActions {
+	return keyringActions{
+		lookupSecret: func() ([]byte, error) {
+			return exec.Command("secret-tool", "lookup", "application", "illogical-impulse").Output()
+		},
+		collectionProp: func(objectPath string) (string, error) {
+			out, err := exec.Command("busctl", "--user", "get-property", "org.freedesktop.secrets",
+				objectPath, "org.freedesktop.Secret.Collection", "Locked").Output()
+			if err != nil {
+				return "", err
+			}
+			return strings.TrimSpace(string(out)), nil
+		},
+		loginExists:  loginKeyringExists,
+		readPassword: readUnlockPassword,
+		unlockDaemon: runKeyringDaemonLogin,
+	}
+}
+
+func loginKeyringPath() string {
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+		data = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(data, "keyrings", "login.keyring")
+}
+
+func loginKeyringExists() bool {
+	path := loginKeyringPath()
+	if path == "" {
+		return false
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular()
+}
+
+func (k keyringActions) collectionLocked(objectPath string) (locked, ok bool) {
+	val, err := k.collectionProp(objectPath)
+	if err != nil {
+		return false, false
+	}
+	switch strings.TrimSpace(val) {
+	case "b false":
+		return false, true
+	case "b true":
+		return true, true
+	default:
+		return false, false
+	}
+}
+
+// defaultUnlocked checks the default secrets alias first so passwordless
+// Default_keyring setups without a login collection are not reported as locked.
+func (k keyringActions) defaultUnlocked() bool {
+	if locked, ok := k.collectionLocked(defaultKeyringObjectPath); ok {
+		return !locked
+	}
+	locked, ok := k.collectionLocked(loginKeyringObjectPath)
+	return ok && !locked
+}
+
 func keyringUnlocked() bool {
-	out, err := exec.Command("busctl", "--user", "get-property", "org.freedesktop.secrets",
-		"/org/freedesktop/secrets/collection/login", "org.freedesktop.Secret.Collection", "Locked").Output()
-	return err == nil && strings.TrimSpace(string(out)) == "b false"
+	return defaultKeyringActions().defaultUnlocked()
+}
+
+func (k keyringActions) lookup() (string, int) {
+	out, _ := k.lookupSecret()
+	if trimmed := bytes.TrimRight(out, "\n"); len(trimmed) > 0 {
+		return string(trimmed), 0
+	}
+	if k.defaultUnlocked() {
+		return "not found", 1
+	}
+	return "locked", 2
 }
 
 func runKeyringLookup() int {
-	out, _ := exec.Command("secret-tool", "lookup", "application", "illogical-impulse").Output()
-	if len(bytes.TrimRight(out, "\n")) > 0 {
-		fmt.Println(string(bytes.TrimRight(out, "\n")))
-		return 0
-	}
-	if keyringUnlocked() {
-		fmt.Println("not found")
-		return 1
-	}
-	fmt.Println("locked")
-	return 2
+	msg, code := defaultKeyringActions().lookup()
+	fmt.Println(msg)
+	return code
 }
 
-func runKeyringUnlock() int {
-	if keyringUnlocked() {
+func readUnlockPassword() ([]byte, bool) {
+	password := []byte(os.Getenv("UNLOCK_PASSWORD"))
+	if len(password) > 0 {
+		return password, true
+	}
+	if !term.IsTerminal(os.Stdin.Fd()) {
+		return nil, false
+	}
+	fmt.Fprint(os.Stderr, "Login password: ")
+	password, err := term.ReadPassword(os.Stdin.Fd())
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return nil, false
+	}
+	return password, true
+}
+
+func runKeyringDaemonLogin(username string, env []string, password []byte) error {
+	kill := exec.Command("killall", "-q", "-u", username, "gnome-keyring-daemon")
+	kill.Env = env
+	_ = kill.Run()
+	cmd := exec.Command("gnome-keyring-daemon", "--daemonize", "--login")
+	cmd.Env = env
+	cmd.Stdin = bytes.NewReader(password)
+	// The old shell evaluated its environment on exit; no caller could
+	// inherit it. Never evaluate or print the daemon's response.
+	return cmd.Run()
+}
+
+func (k keyringActions) unlock() int {
+	// Only password-encrypted login keyrings need unlocking; running
+	// gnome-keyring-daemon --login without one creates login.keyring on disk
+	// and breaks passwordless autologin boots with a gcr-prompter dialog.
+	if !k.loginExists() {
+		return 0
+	}
+	if locked, ok := k.collectionLocked(loginKeyringObjectPath); ok && !locked {
 		return 1
 	}
-	password := []byte(os.Getenv("UNLOCK_PASSWORD"))
-	if len(password) == 0 {
-		if !term.IsTerminal(os.Stdin.Fd()) {
-			return 1
-		}
-		fmt.Fprint(os.Stderr, "Login password: ")
-		var err error
-		password, err = term.ReadPassword(os.Stdin.Fd())
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return 1
-		}
+	password, ok := k.readPassword()
+	if !ok {
+		return 1
 	}
 	defer clear(password)
 	env := session.NewEnv(os.Environ())
@@ -166,18 +271,14 @@ func runKeyringUnlock() int {
 	if err != nil {
 		return 1
 	}
-	kill := exec.Command("killall", "-q", "-u", u.Username, "gnome-keyring-daemon")
-	kill.Env = env.List()
-	_ = kill.Run()
-	cmd := exec.Command("gnome-keyring-daemon", "--daemonize", "--login")
-	cmd.Env = env.List()
-	cmd.Stdin = bytes.NewReader(password)
-	// The old shell evaluated its environment on exit; no caller could
-	// inherit it. Never evaluate or print the daemon's response.
-	if err := cmd.Run(); err != nil {
+	if err := k.unlockDaemon(u.Username, env.List(), password); err != nil {
 		return 1
 	}
 	return 0
+}
+
+func runKeyringUnlock() int {
+	return defaultKeyringActions().unlock()
 }
 
 func runVoiceRecord(args []string) int {
