@@ -211,8 +211,10 @@ func (c *eqClient) find() bool {
 func (c *eqClient) get(prop string) string {
 	return c.send(fmt.Sprintf("get_property:output:equalizer:%d:%s", c.instance, prop))
 }
+
+// EasyEffects 8.3 answers set_property with nothing, so only an explicit error fails here; callers read the value back.
 func (c *eqClient) set(prop, value string) bool {
-	return !eqError(c.send(fmt.Sprintf("set_property:output:equalizer:%d:%s:%s", c.instance, prop, value)))
+	return !strings.HasPrefix(c.send(fmt.Sprintf("set_property:output:equalizer:%d:%s:%s", c.instance, prop, value)), "error_")
 }
 
 func eqUnavailable(server, plugin, supported bool, code string) eqState {

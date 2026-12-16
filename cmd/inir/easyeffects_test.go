@@ -15,6 +15,7 @@ import (
 
 type eqFixture struct {
 	mu        sync.Mutex
+	silentSet bool
 	installed bool
 	loads     int
 	props     map[string]string
@@ -52,7 +53,9 @@ func newEQFixture(t *testing.T, installed bool) (*eqClient, *eqFixture) {
 			f.mu.Lock()
 			response := f.handle(strings.TrimSpace(line))
 			f.mu.Unlock()
-			fmt.Fprintf(conn, "status\r\n%s\r\n", response)
+			if response != "" {
+				fmt.Fprintf(conn, "status\r\n%s\r\n", response)
+			}
 			conn.Close()
 		}
 	}()
@@ -82,9 +85,34 @@ func (f *eqFixture) handle(command string) string {
 		}
 		key := strings.Join(prop[:len(prop)-1], ":")
 		f.props[key] = prop[len(prop)-1]
+		if f.silentSet {
+			return ""
+		}
 		return "ok"
 	}
 	return "error_property"
+}
+
+// EasyEffects 8.3 sends no reply to set_property.
+func TestEasyEffectsSilentSetProperty(t *testing.T) {
+	c, f := newEQFixture(t, true)
+	if err := os.WriteFile(c.configs[0], []byte("[StreamOutputs]\nplugins=equalizer#7\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.silentSet = true
+	if !c.setBand(3, "4.5") {
+		t.Fatal("set band with silent set_property")
+	}
+	f.mu.Lock()
+	left, right := f.props["left:band3Gain"], f.props["right:band3Gain"]
+	f.mu.Unlock()
+	if left != "4.5" || right != "4.5" {
+		t.Fatalf("gains: %s %s", left, right)
+	}
+	c.configure()
+	if s := c.state(); s.NumBands != 10 || s.Bands[3].Gain != 0 || s.Bands[9].Frequency != float64(eqFrequencies[9]) {
+		t.Fatalf("configured: %+v", s)
+	}
 }
 
 func TestEasyEffectsSocketContract(t *testing.T) {
