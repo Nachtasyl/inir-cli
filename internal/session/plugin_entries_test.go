@@ -51,3 +51,82 @@ func TestSyncPluginEntries(t *testing.T) {
 		t.Fatal("unmanaged entry removed")
 	}
 }
+
+func TestSyncPluginEntriesDesktopOverride(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{"path and mimetype", `{"desktop":{"exec":"python3 \"$COMPONENT_DIR/scripts/open_with.py\" %F","mimetype":"video/mp4;video/webm"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			e := Env{"HOME": home, "XDG_DATA_HOME": filepath.Join(home, "data")}
+			component := filepath.Join(home, "component")
+			if err := os.MkdirAll(component, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(component, "icon.svg"), []byte("<svg/>"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(component, "plugin.json"), []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := SyncPluginEntries(e, []string{"test-app", "Test App", "Summary", component}); err != nil {
+				t.Fatal(err)
+			}
+			body, err := os.ReadFile(filepath.Join(e["XDG_DATA_HOME"], "applications", "inir-plugin-test-app.desktop"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), "\nExec=python3 \""+component+"/scripts/open_with.py\" %F\n") {
+				t.Fatalf("expanded Exec missing: %s", body)
+			}
+			if !strings.Contains(string(body), "\nMimeType=video/mp4;video/webm;\n") {
+				t.Fatalf("MimeType missing trailing semicolon: %s", body)
+			}
+		})
+	}
+}
+
+func TestSyncPluginEntriesDesktopFallback(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{"missing", ""},
+		{"invalid", "{"},
+		{"without desktop", `{"name":"Test App"}`},
+		{"empty desktop", `{"desktop":{}}`},
+		{"empty exec", `{"desktop":{"exec":"   "}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			e := Env{"HOME": home, "XDG_DATA_HOME": filepath.Join(home, "data")}
+			component := filepath.Join(home, "component")
+			if err := os.MkdirAll(component, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(component, "icon.svg"), []byte("<svg/>"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.manifest != "" {
+				if err := os.WriteFile(filepath.Join(component, "plugin.json"), []byte(tc.manifest), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := SyncPluginEntries(e, []string{"test-app", "Test App", "Summary", component}); err != nil {
+				t.Fatal(err)
+			}
+			body, err := os.ReadFile(filepath.Join(e["XDG_DATA_HOME"], "applications", "inir-plugin-test-app.desktop"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), "\nExec=inir test-app toggle\n") || strings.Contains(string(body), "\nMimeType=") {
+				t.Fatalf("unexpected fallback entry: %s", body)
+			}
+		})
+	}
+}

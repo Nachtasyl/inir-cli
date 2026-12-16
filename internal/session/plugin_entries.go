@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,8 +11,29 @@ import (
 
 var pluginDesktopID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// componentDesktop is the optional plugin.json "desktop" object.
+type componentDesktop struct {
+	Exec     string `json:"exec"`
+	MimeType string `json:"mimetype"`
+}
+
 func desktopValue(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "\r", " ", "\n", " ", "\t", " ").Replace(value)
+}
+
+// readDesktopOverride reads a component's optional desktop entry override.
+func readDesktopOverride(path string) componentDesktop {
+	data, err := os.ReadFile(filepath.Join(path, "plugin.json"))
+	if err != nil {
+		return componentDesktop{}
+	}
+	var manifest struct {
+		Desktop componentDesktop `json:"desktop"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return componentDesktop{}
+	}
+	return manifest.Desktop
 }
 
 // SyncPluginEntries publishes exactly the desktop entries of launchable Hub
@@ -49,7 +71,22 @@ func SyncPluginEntries(e Env, args []string) error {
 				break
 			}
 		}
-		body := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=inir %s toggle\nCategories=Utility;\nTerminal=false\n", desktopValue(name), desktopValue(summary), desktopValue(icon), id)
+		desktop := readDesktopOverride(path)
+		exec := strings.TrimSpace(desktop.Exec)
+		if exec != "" {
+			exec = strings.ReplaceAll(exec, "$COMPONENT_DIR", path)
+		} else {
+			exec = "inir " + id + " toggle"
+		}
+		mimetype := strings.TrimSpace(desktop.MimeType)
+		if mimetype != "" && !strings.HasSuffix(mimetype, ";") {
+			mimetype += ";"
+		}
+		body := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=%s\n", desktopValue(name), desktopValue(summary), desktopValue(icon), desktopValue(exec))
+		if mimetype != "" {
+			body += fmt.Sprintf("MimeType=%s\n", desktopValue(mimetype))
+		}
+		body += "Categories=Utility;\nTerminal=false\n"
 		target, err := integrationSnapshot(filepath.Join(dir, file))
 		if err != nil {
 			return err
