@@ -111,24 +111,32 @@ func newEQClient() *eqClient {
 // One newline-terminated request per Unix connection, using the same
 // one-second response deadline as the previous socat implementation.
 func (c *eqClient) send(command string) string {
+	reply, _ := c.exchange(command)
+	return reply
+}
+
+func (c *eqClient) exchange(command string) (string, error) {
 	conn, err := net.DialTimeout("unix", c.socket, time.Second)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(time.Second))
 	if _, err := io.WriteString(conn, command+"\n"); err != nil {
-		return ""
+		return "", err
 	}
 	if unix, ok := conn.(*net.UnixConn); ok {
 		_ = unix.CloseWrite()
 	}
-	data, _ := io.ReadAll(io.LimitReader(conn, 65536))
+	data, err := io.ReadAll(io.LimitReader(conn, 65536))
+	if err != nil {
+		return "", err
+	}
 	text := strings.TrimRight(strings.ReplaceAll(string(data), "\r", ""), "\n")
 	if pos := strings.LastIndexByte(text, '\n'); pos >= 0 {
 		text = text[pos+1:]
 	}
-	return text
+	return text, nil
 }
 
 func eqPlugins(path string) (string, error) {
@@ -211,8 +219,11 @@ func (c *eqClient) find() bool {
 func (c *eqClient) get(prop string) string {
 	return c.send(fmt.Sprintf("get_property:output:equalizer:%d:%s", c.instance, prop))
 }
+
+// EasyEffects 8.3 answers set_property with nothing, so only an explicit error fails here; callers read the value back.
 func (c *eqClient) set(prop, value string) bool {
-	return !eqError(c.send(fmt.Sprintf("set_property:output:equalizer:%d:%s:%s", c.instance, prop, value)))
+	reply, err := c.exchange(fmt.Sprintf("set_property:output:equalizer:%d:%s:%s", c.instance, prop, value))
+	return err == nil && !strings.HasPrefix(reply, "error_")
 }
 
 func eqUnavailable(server, plugin, supported bool, code string) eqState {
