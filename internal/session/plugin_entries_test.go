@@ -52,22 +52,36 @@ func TestSyncPluginEntries(t *testing.T) {
 	}
 }
 
-func TestSyncPluginEntriesDesktopOverride(t *testing.T) {
+func TestSyncPluginEntriesFileOpen(t *testing.T) {
 	cases := []struct {
-		name     string
-		manifest string
+		name          string
+		manifest      string
+		componentName string
+		wantMimeType  string
 	}{
-		{"path and mimetype", `{"desktop":{"exec":"python3 \"$COMPONENT_DIR/scripts/open_with.py\" %F","mimetype":"video/mp4;video/webm"}}`},
+		{
+			name:          "valid mimetypes",
+			manifest:      `{"desktop":{"fileOpen":true,"mimetype":["video/mp4","video/webm"]}}`,
+			componentName: "component",
+			wantMimeType:  "video/mp4;video/webm;",
+		},
+		{
+			name:          "special characters in component path",
+			manifest:      `{"desktop":{"fileOpen":true,"mimetype":["video/mp4"]}}`,
+			componentName: `component with spaces "quote" and 100%`,
+			wantMimeType:  "video/mp4;",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			e := Env{"HOME": home, "XDG_DATA_HOME": filepath.Join(home, "data")}
-			component := filepath.Join(home, "component")
+			component := filepath.Join(home, tc.componentName)
 			if err := os.MkdirAll(component, 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(component, "icon.svg"), []byte("<svg/>"), 0600); err != nil {
+			icon := filepath.Join(component, "icon.svg")
+			if err := os.WriteFile(icon, []byte("<svg/>"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(component, "plugin.json"), []byte(tc.manifest), 0600); err != nil {
@@ -80,26 +94,32 @@ func TestSyncPluginEntriesDesktopOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(body), "\nExec=python3 \""+component+"/scripts/open_with.py\" %F\n") {
-				t.Fatalf("expanded Exec missing: %s", body)
+			if !strings.Contains(string(body), "\nExec=inir test-app openFile %F\n") {
+				t.Fatalf("file-open Exec missing: %s", body)
 			}
-			if !strings.Contains(string(body), "\nMimeType=video/mp4;video/webm;\n") {
+			if !strings.Contains(string(body), "\nIcon="+desktopValue(icon)+"\n") {
+				t.Fatalf("component icon missing: %s", body)
+			}
+			if !strings.Contains(string(body), "\nMimeType="+tc.wantMimeType+"\n") {
 				t.Fatalf("MimeType missing trailing semicolon: %s", body)
 			}
 		})
 	}
 }
 
-func TestSyncPluginEntriesDesktopFallback(t *testing.T) {
+func TestSyncPluginEntriesFileOpenFallback(t *testing.T) {
 	cases := []struct {
 		name     string
 		manifest string
 	}{
 		{"missing", ""},
-		{"invalid", "{"},
+		{"invalid json", "{"},
 		{"without desktop", `{"name":"Test App"}`},
 		{"empty desktop", `{"desktop":{}}`},
-		{"empty exec", `{"desktop":{"exec":"   "}}`},
+		{"fileOpen false", `{"desktop":{"fileOpen":false,"mimetype":["video/mp4"]}}`},
+		{"fileOpen true without mimetype", `{"desktop":{"fileOpen":true}}`},
+		{"fileOpen true empty mimetype", `{"desktop":{"fileOpen":true,"mimetype":[]}}`},
+		{"fileOpen true invalid mimetypes", `{"desktop":{"fileOpen":true,"mimetype":["bad value","bad/format/extra","video/mp4;"]}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,6 +146,44 @@ func TestSyncPluginEntriesDesktopFallback(t *testing.T) {
 			}
 			if !strings.Contains(string(body), "\nExec=inir test-app toggle\n") || strings.Contains(string(body), "\nMimeType=") {
 				t.Fatalf("unexpected fallback entry: %s", body)
+			}
+		})
+	}
+}
+
+func TestSyncPluginEntriesMimeTypeValidation(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{
+			name:     "drops invalid entries",
+			manifest: `{"desktop":{"fileOpen":true,"mimetype":["video/mp4","bad value","video/webm","bad/format/extra","audio/mpeg"]}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			e := Env{"HOME": home, "XDG_DATA_HOME": filepath.Join(home, "data")}
+			component := filepath.Join(home, "component")
+			if err := os.MkdirAll(component, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(component, "icon.svg"), []byte("<svg/>"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(component, "plugin.json"), []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := SyncPluginEntries(e, []string{"test-app", "Test App", "Summary", component}); err != nil {
+				t.Fatal(err)
+			}
+			body, err := os.ReadFile(filepath.Join(e["XDG_DATA_HOME"], "applications", "inir-plugin-test-app.desktop"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), "\nMimeType=video/mp4;video/webm;audio/mpeg;\n") {
+				t.Fatalf("invalid MIME types retained: %s", body)
 			}
 		})
 	}

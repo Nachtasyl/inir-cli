@@ -10,11 +10,12 @@ import (
 )
 
 var pluginDesktopID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+var pluginMimeType = regexp.MustCompile(`^[a-z]+/[a-z0-9.+-]+$`)
 
 // componentDesktop is the optional plugin.json "desktop" object.
 type componentDesktop struct {
-	Exec     string `json:"exec"`
-	MimeType string `json:"mimetype"`
+	FileOpen bool     `json:"fileOpen"`
+	MimeType []string `json:"mimetype"`
 }
 
 func desktopValue(value string) string {
@@ -72,19 +73,23 @@ func SyncPluginEntries(e Env, args []string) error {
 			}
 		}
 		desktop := readDesktopOverride(path)
-		exec := strings.TrimSpace(desktop.Exec)
-		if exec != "" {
-			exec = strings.ReplaceAll(exec, "$COMPONENT_DIR", path)
-		} else {
-			exec = "inir " + id + " toggle"
-		}
-		mimetype := strings.TrimSpace(desktop.MimeType)
-		if mimetype != "" && !strings.HasSuffix(mimetype, ";") {
-			mimetype += ";"
+		exec := "inir " + id + " toggle"
+		mimeType := ""
+		if desktop.FileOpen {
+			valid := make([]string, 0, len(desktop.MimeType))
+			for _, value := range desktop.MimeType {
+				if pluginMimeType.MatchString(value) {
+					valid = append(valid, value)
+				}
+			}
+			if len(valid) > 0 {
+				exec = "inir " + id + " openFile %F"
+				mimeType = strings.Join(valid, ";") + ";"
+			}
 		}
 		body := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=%s\n", desktopValue(name), desktopValue(summary), desktopValue(icon), desktopValue(exec))
-		if mimetype != "" {
-			body += fmt.Sprintf("MimeType=%s\n", desktopValue(mimetype))
+		if mimeType != "" {
+			body += fmt.Sprintf("MimeType=%s\n", desktopValue(mimeType))
 		}
 		body += "Categories=Utility;\nTerminal=false\n"
 		target, err := integrationSnapshot(filepath.Join(dir, file))
